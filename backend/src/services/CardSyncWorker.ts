@@ -1,0 +1,147 @@
+import prisma from '../utils/prisma';
+import { Telegraf } from 'telegraf';
+import { renderTaskCardText, getTaskCardButtons } from '../utils/renderTaskCard';
+
+export class CardSyncWorker {
+  private bot: Telegraf;
+
+  constructor(bot: Telegraf) {
+    this.bot = bot;
+  }
+
+  async processEvents() {
+    const events = await prisma.domainEvent.findMany({
+      where: { processedAt: null },
+      orderBy: { createdAt: 'asc' },
+      take: 10
+    });
+
+    const taskCache = new Map<string, any>();
+
+    for (const event of events) {
+      try {
+        const { taskId } = event.payload as { taskId: string };
+        
+        let task = taskCache.get(taskId);
+        if (!task && taskId) {
+          task = await prisma.task.findUnique({
+            where: { id: taskId },
+            include: {
+              assignee: {
+                select: {
+                  id: true,
+                  username: true,
+                  firstName: true
+                }
+              },
+              author: {
+                select: {
+                  id: true,
+                  username: true,
+                  firstName: true
+                }
+              },
+              column: {
+                select: {
+                  id: true,
+                  name: true
+                }
+              },
+              messages: true
+            }
+          });
+          if (task) taskCache.set(taskId, task);
+        }
+
+        if (task) {
+          // 1. Sync existing task cards in chats
+          if (['task.created', 'task.updated', 'task.deleted', 'task.status_changed', 'task.assigned', 'task.unassigned'].includes(event.type)) {
+            const text = renderTaskCardText(task as any);
+            const buttons = getTaskCardButtons(task.id, task.version);
+
+            for (const msg of task.messages) {
+              if (msg.state === 'active') {
+                try {
+                  await this.bot.telegram.editMessageText(
+                    msg.chatId.toString(),
+                    msg.botMessageId,
+                    undefined,
+                    text,
+                    { reply_markup: buttons as any }
+                  );
+                } catch (err: any) {
+                  if (err.description?.includes('message to edit not found') || err.description?.includes('bot was blocked')) {
+                    await (prisma.taskMessage as any).update({
+                      where: { taskId_chatId_botMessageId: { taskId: msg.taskId, chatId: msg.chatId, botMessageId: msg.botMessageId } },
+                      data: { state: 'broken' }
+                    });
+                  }
+                }
+              }
+            }
+          }
+
+          // 2. Send Personal Notifications
+          const payload = event.payload as any;
+          const actorUserId = payload.actorUserId;
+          const authorUserId = task.authorUserId?.toString();
+          const assigneeUserId = task.assigneeUserId?.toString();
+
+          // Helper to send to multiple people excluding actor
+          const notify = async (userIds: (string | undefined)[], text: string) => {
+            const uniqueUsers = [...new Set(userIds.filter(id => id && id !== actorUserId))];
+            for (const uid of uniqueUsers) {
+              try {
+                await this.bot.telegram.sendMessage(uid!, text, { parse_mode: 'Markdown' });
+              } catch (err) {
+                console.error(`Failed to notify user ${uid}:`, err);
+              }
+            }
+          };
+
+          if (event.type === 'task.assigned' && assigneeUserId) {
+            await notify([assigneeUserId], `👤 Вы назначены на задачу: *${task.title}*\nСтатус: ${task.column.name}`);
+            await notify([authorUserId], `👤 Исполнитель назначен на созданную вами задачу: *${task.title}*\nИсполнитель: ${task.assignee?.firstName || task.assignee?.username || '?'}`);
+          }
+
+          if (event.type === 'task.unassigned') {
+            await notify([authorUserId], `👤 С задачи *${task.title}* снят исполнитель`);
+          }
+
+          if (event.type === 'task.status_changed') {
+            await notify([assigneeUserId, authorUserId], `🔄 Статус задачи *${task.title}* изменен на: *${task.column.name}*`);
+          }
+
+          if (event.type === 'task.commented') {
+            const commentAuthorId = payload.authorUserId;
+            const comment = await (prisma.comment as any).findUnique({
+              where: { id: payload.commentId },
+              include: { author: true }
+            });
+            if (comment) {
+              const commentText = `💬 Новый комментарий к задаче *${task.title}*:\n\n*${comment.author.firstName || comment.author.username}*: ${comment.body}`;
+              // Notify assignee and author, but NOT the person who wrote the comment (actorUserId)
+              await notify([assigneeUserId, authorUserId], commentText);
+            }
+          }
+
+          if (event.type === 'task.deleted') {
+            await notify([assigneeUserId, authorUserId], `🗑️ Задача *${task.title}* была удалена`);
+          }
+        }
+
+        await prisma.domainEvent.update({
+          where: { id: event.id },
+          data: { processedAt: new Date() }
+        });
+      } catch (error) {
+        console.error(`Failed to process event ${event.id}:`, error);
+      }
+    }
+  }
+
+  start() {
+    setInterval(() => this.processEvents(), 5000);
+    console.log('CardSyncWorker started');
+  }
+}

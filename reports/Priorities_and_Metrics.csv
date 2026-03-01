@@ -1,0 +1,8 @@
+Problem,Impact,Likelihood,Effort,Plan
+Insecure JWT fallback secret,High,Low,Low,Remove fallback and throw error if JWT_SECRET is missing.
+Missing input validation on Task creation,Medium,Medium,Medium,Implement Zod schemas for all API endpoints.
+N+1 potential in Task list fetching,Medium,Medium,High,Optimize Prisma queries and consider caching for large boards.
+Missing indices for isDeleted and boardId,Medium,High,Low,Add indices to schema.prisma and run db push.
+Low test coverage for critical services,High,High,High,Add comprehensive unit and integration tests for Task and Auth services.
+Frontend re-renders in App.tsx,Medium,High,Medium,Refactor App.tsx to use React Context or a state management library.
+Recursive serialization bottleneck,Low,Low,Medium,Replace custom recursive serializer with a more efficient library or optimized implementation.

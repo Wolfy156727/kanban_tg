@@ -1,0 +1,44 @@
+import { Request, Response } from 'express';
+import { AuthService } from '../services/AuthService';
+import { WorkspaceService } from '../services/WorkspaceService';
+import prisma from '../utils/prisma';
+
+export class AuthController {
+  static async login(req: Request, res: Response) {
+    const { initData } = req.body;
+    if (!initData) return res.status(400).json({ error: 'Missing initData' });
+
+    const botToken = process.env.TELEGRAM_BOT_TOKEN || '';
+    if (!AuthService.validateInitData(initData, botToken)) {
+      return res.status(401).json({ error: 'Invalid initData' });
+    }
+
+    const userData = AuthService.parseInitData(initData);
+    if (!userData) return res.status(400).json({ error: 'Invalid user data in initData' });
+
+    // Ensure User exists in DB
+    const user = await prisma.user.upsert({
+      where: { id: BigInt(userData.id) },
+      create: { 
+        id: BigInt(userData.id), 
+        username: userData.username, 
+        firstName: userData.first_name 
+      },
+      update: { 
+        username: userData.username, 
+        firstName: userData.first_name 
+      }
+    });
+
+    // Ensure Personal Workspace & Board exist
+    const { workspace, board } = await WorkspaceService.getOrCreatePersonalWorkspace(user.id, user.firstName || undefined);
+
+    const token = AuthService.generateToken({ id: user.id.toString(), username: user.username });
+    res.json({ 
+      token, 
+      user: { id: user.id.toString(), username: user.username, firstName: user.firstName },
+      workspaceId: workspace.id,
+      boardId: board?.id
+    });
+  }
+}

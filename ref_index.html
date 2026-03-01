@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>СЕА Логистика</title>
+    <link rel="stylesheet" href="/miniapp/styles.css?v=1.2" />
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  </head>
+  <body>
+    <!-- ── Header ─────────────────────────────────────────────── -->
+    <header class="site-header">
+      <div class="logo">СЕА&nbsp;Логистика</div>
+      <nav>
+        <span id="header-user-info"></span>
+      </nav>
+    </header>
+
+    <main class="container">
+      <!-- alerts -->
+      <section id="warning" class="warning hidden"></section>
+      <section id="result" class="result hidden"></section>
+
+      <!-- ── Login ──────────────────────────────────────────── -->
+      <section id="login-card" class="card">
+        <h2>Авторизация</h2>
+        <p id="login-status" class="muted">
+          Выполняется автоматический вход через Telegram...
+        </p>
+      </section>
+
+      <!-- ── Dashboard ──────────────────────────────────────── -->
+      <section id="dashboard" class="hidden">
+        <!-- ── Customer Panel ───────────────────────────────── -->
+        <section id="customer-panel" class="card hidden">
+          <h2>Оформление заказа</h2>
+
+          <!-- Wizard steps indicator -->
+          <div class="wizard-steps" id="wizard-steps">
+            <div class="wizard-step active" data-step="1">1. Маршрут</div>
+            <div class="wizard-step" data-step="2">2. Параметры</div>
+            <div class="wizard-step" data-step="3">3. Контакт</div>
+            <div class="wizard-step" data-step="4">4. Подтверждение</div>
+          </div>
+
+          <form id="customer-order-form" autocomplete="off">
+            <!-- Step 1: Route -->
+            <div class="wizard-panel active" id="wiz-step-1">
+              <label>
+                Направление
+                <select name="direction" id="order-direction">
+                  <option value="city">Город (Екатеринбург)</option>
+                  <option value="intercity">Межгород</option>
+                </select>
+              </label>
+              <label>
+                Откуда
+                <input name="from_address" type="text" required placeholder="Ленина, 1к2" />
+              </label>
+              <label id="intercity-from-wrap" class="hidden">
+                Населенный пункт отправки
+                <input name="from_settlement" type="text" placeholder="Екатеринбург" />
+              </label>
+              <label>
+                Куда
+                <input name="to_address" type="text" required placeholder="Гагарина, 10" />
+              </label>
+              <label id="intercity-to-wrap" class="hidden">
+                Населенный пункт доставки
+                <input name="to_settlement" type="text" placeholder="Тюмень" />
+              </label>
+              <div class="row-between">
+                <span></span>
+                <button type="button" class="wiz-next" data-to="2">Далее &rarr;</button>
+              </div>
+            </div>
+
+            <!-- Step 2: Parameters -->
+            <div class="wizard-panel" id="wiz-step-2">
+              <label>
+                Вес
+                <select name="weight_upper_kg">
+                  <option value="100">До 100 кг</option>
+                  <option value="700">До 700 кг</option>
+                  <option value="1500">До 1,5 тонны</option>
+                  <option value="3000">До 3 тонн</option>
+                  <option value="5000">До 5 тонн</option>
+                  <option value="10000">До 10 тонн</option>
+                  <option value="20000">До 20 тонн</option>
+                </select>
+              </label>
+              <label>
+                Габариты ВxШxГ (м)
+                <input name="dimensions" type="text" required placeholder="1.2x0.8x0.5" />
+              </label>
+              <label>
+                Объем, м&sup3; (опционально)
+                <input name="volume_m3" type="number" step="0.001" min="0" placeholder="0.5" />
+              </label>
+              <label id="distance-wrap">
+                Расстояние, км (опционально)
+                <input name="distance_km" type="number" step="0.1" min="0" placeholder="120" />
+              </label>
+              <label class="checkbox">
+                <input name="movers_needed" type="checkbox" /> Нужны грузчики
+              </label>
+              <div class="row-between">
+                <button type="button" class="wiz-prev secondary" data-to="1">&larr; Назад</button>
+                <button type="button" class="wiz-next" data-to="3">Далее &rarr;</button>
+              </div>
+            </div>
+
+            <!-- Step 3: Contact -->
+            <div class="wizard-panel" id="wiz-step-3">
+              <label>
+                ФИО
+                <input name="contact_full_name" type="text" required placeholder="Иванов Иван Иванович" />
+              </label>
+              <label>
+                Номер телефона
+                <input name="contact_phone" type="tel" required placeholder="+7 912 000 0000" />
+              </label>
+              <div class="row-between">
+                <button type="button" class="wiz-prev secondary" data-to="2">&larr; Назад</button>
+                <button type="button" class="wiz-next" data-to="4">Далее &rarr;</button>
+              </div>
+            </div>
+
+            <!-- Step 4: Confirmation -->
+            <div class="wizard-panel" id="wiz-step-4">
+              <h3>Проверьте данные</h3>
+              <div id="order-summary" style="font-size:14px;line-height:1.7;margin-bottom:14px"></div>
+              <div class="row-between">
+                <button type="button" class="wiz-prev secondary" data-to="3">&larr; Назад</button>
+                <button type="submit">Отправить заявку</button>
+              </div>
+            </div>
+          </form>
+
+          <hr />
+          <h3>Мои заказы</h3>
+          <div id="customer-orders-list"></div>
+        </section>
+
+        <!-- ── Admin Panel ──────────────────────────────────── -->
+        <section id="admin-panel" class="card hidden">
+          <h2>Панель администратора</h2>
+          <div class="row" style="margin-bottom:14px">
+            <label style="margin:0;flex:1">
+              <select id="admin-role-view">
+                <option value="admin">Все заявки</option>
+                <option value="customer">Клиенты</option>
+                <option value="driver">Водители</option>
+              </select>
+            </label>
+            <label style="margin:0;flex:1">
+              <select id="admin-status-filter">
+                <option value="">Все статусы</option>
+                <option value="new">Новые</option>
+                <option value="assigned">Назначены</option>
+                <option value="accepted">Приняты</option>
+                <option value="enroute">В пути</option>
+                <option value="done">Завершены</option>
+                <option value="cancelled">Отменены</option>
+              </select>
+            </label>
+            <button id="btn-admin-refresh" type="button" class="small">Обновить</button>
+          </div>
+          <div id="admin-orders-list"></div>
+          <hr />
+          <details id="admin-manage-admins-section">
+            <summary><strong>Админы</strong></summary>
+            <div class="details-content">
+              <div class="row" style="margin-bottom:14px">
+                <input id="admin-add-telegram-id" type="number" min="1" placeholder="Telegram ID" style="flex:1" />
+                <input id="admin-add-name" type="text" placeholder="Имя (опционально)" style="flex:1" />
+                <button id="btn-admin-add" type="button" class="small">Добавить</button>
+              </div>
+              <div id="admin-admins-list"></div>
+            </div>
+          </details>
+
+          <details id="admin-manage-drivers-section" style="margin-top:12px">
+            <summary><strong>Водители</strong></summary>
+            <div class="details-content">
+              <div class="row" style="margin-bottom:14px">
+                <input id="driver-add-telegram-id" type="number" min="1" placeholder="Telegram ID" style="flex:1" />
+                <input id="driver-add-name" type="text" placeholder="Имя (опционально)" style="flex:1" />
+                <button id="btn-driver-add" type="button" class="small">Добавить</button>
+              </div>
+              <div id="admin-drivers-list"></div>
+            </div>
+          </details>
+        </section>
+
+        <!-- ── Driver Panel ─────────────────────────────────── -->
+        <section id="driver-panel" class="card hidden">
+          <div class="row-between" style="margin-bottom:14px">
+            <h2 style="margin:0">Мои заказы</h2>
+            <button id="btn-driver-refresh" type="button" class="small">Обновить</button>
+          </div>
+          <div id="driver-orders-list"></div>
+        </section>
+      </section>
+    </main>
+
+    <!-- ── Footer ─────────────────────────────────────────────── -->
+    <footer class="site-footer">
+      <p><strong>СЕА Логистика</strong></p>
+      <p>Телефон: <a href="tel:+79122888072" id="footer-phone">+7 (912) 288-80-72</a></p>
+      <p>Email: <a href="javascript:void(0)" id="footer-email">gqsinitsin@mail.ru</a></p>
+      <p style="margin-top:8px;opacity:.6">&copy; 2026 СЕА Логистика</p>
+    </footer>
+
+    <!-- Toast for copying (hidden by default) -->
+    <div id="toast" class="toast hidden">Скопировано</div>
+
+    <!-- Spinner overlay (hidden by default) -->
+    <div id="spinner" class="spinner-overlay hidden"><div class="spinner"></div></div>
+
+    <!-- Confirm dialog (hidden by default) -->
+    <div id="confirm-dialog" class="confirm-overlay hidden">
+      <div class="confirm-box">
+        <p id="confirm-text"></p>
+        <div class="row">
+          <button id="confirm-yes">Да</button>
+          <button id="confirm-no" class="secondary">Отмена</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="welcome-dialog" class="confirm-overlay hidden">
+      <div class="confirm-box">
+        <p id="welcome-text"></p>
+        <div class="row">
+          <button id="welcome-ok">ОК</button>
+        </div>
+      </div>
+    </div>
+
+    <script src="/miniapp/app.js?v=1.2"></script>
+  </body>
+</html>
