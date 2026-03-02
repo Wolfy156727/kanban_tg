@@ -107,11 +107,7 @@ const TaskCard = memo(({
   };
 
   return (
-    <motion.div 
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, scale: 0.95 }}
-      transition={{ duration: 0.2 }}
+    <div 
       draggable={!isBulkMode}
       onDragStart={(e: any) => onDragStart(e, task.id)} 
       onDragEnd={(e: any) => onDragEnd(e)} 
@@ -173,7 +169,7 @@ const TaskCard = memo(({
         </div>
         <PriorityBadge priority={task.priority} t={t} />
       </div>
-    </motion.div>
+    </div>
   );
 });
 
@@ -302,33 +298,30 @@ const SortableColumn = ({
         onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={(e) => onDrop(e, column.id)}
         className="space-y-4 overflow-y-auto flex-1 px-1 scrollbar-hide pb-20 min-h-[500px] transition-colors duration-300 rounded-[28px]"
       >
-        <AnimatePresence initial={false}>
-          {tasks.filter((t: any) => t.columnId === column.id).map((task: any) => (
-            <TaskCard 
-              key={task.id} 
-              task={task} 
-              isDone={!!column.isDone} 
-              isSelected={selectedTaskIds.includes(task.id)}
-              isBulkMode={isBulkMode}
-              onSelectTask={onSelectTask}
-              setSelectedTaskIds={setSelectedTaskIds}
-              onDragStart={onDragStart}
-              onDragEnd={onDragEnd}
-              setIsBulkMode={setIsBulkMode}
-              t={t}
-            />
-          ))}
-        </AnimatePresence>
+        {tasks.filter((t: any) => t.columnId === column.id).map((task: any) => (
+          <TaskCard 
+            key={task.id} 
+            task={task} 
+            isDone={!!column.isDone} 
+            isSelected={selectedTaskIds.includes(task.id)}
+            isBulkMode={isBulkMode}
+            onSelectTask={onSelectTask}
+            setSelectedTaskIds={setSelectedTaskIds}
+            onDragStart={onDragStart}
+            onDragEnd={onDragEnd}
+            setIsBulkMode={setIsBulkMode}
+            t={t}
+          />
+        ))}
         
         {tasks.filter((t: any) => t.columnId === column.id).length === 0 && (
-          <motion.div 
-            initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }}
+          <div 
             onClick={() => handleCreateTask(column.id)}
             className="h-40 border-2 border-dashed border-brand-border/40 rounded-[28px] flex flex-col items-center justify-center bg-surface2/20 hover:bg-brand-accent/[0.03] hover:border-brand-accent/30 transition-all cursor-pointer mt-4 group"
           >
              <div className="w-14 h-14 rounded-full bg-surface border border-brand-border/50 flex items-center justify-center text-brand-muted/40 mb-4 group-hover:scale-110 group-hover:text-brand-accent/60 transition-all shadow-sm"><Plus size={32} /></div>
              <p className="font-medium text-[10px] uppercase tracking-[0.2em] text-brand-muted/50 group-hover:text-brand-accent/60 transition-colors">{t('add_task')}</p>
-          </motion.div>
+          </div>
         )}
       </div>
     </div>
