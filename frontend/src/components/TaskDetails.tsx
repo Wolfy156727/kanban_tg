@@ -393,12 +393,12 @@ const TaskDetails = ({ task, onClose, onUpdate, onDelete, breakpoint, columns, m
               value={draftTitle}
               onChange={(e) => setDraftTitle(e.target.value)}
               onBlur={() => setIsEditingTitle(false)}
-              className="w-full bg-surface2/40 border-2 border-brand-accent/30 rounded-2xl p-4 text-2xl font-medium leading-tight text-brand-text outline-none resize-none min-h-[100px] uppercase tracking-tight"
+              className="w-full bg-surface2/40 border-2 border-brand-accent/30 rounded-2xl p-4 text-2xl font-medium leading-tight text-brand-text outline-none resize-none min-h-[100px] uppercase tracking-tight whitespace-pre-wrap"
             />
           ) : (
             <h2 
               onClick={() => setIsEditingTitle(true)}
-              className="text-2xl sm:text-3xl font-medium leading-tight text-brand-text tracking-tight uppercase cursor-pointer hover:text-brand-accent transition-colors"
+              className="text-2xl sm:text-3xl font-medium leading-tight text-brand-text tracking-tight uppercase cursor-pointer hover:text-brand-accent transition-colors whitespace-pre-wrap"
             >
               {draftTitle}
             </h2>

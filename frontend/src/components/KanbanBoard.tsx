@@ -148,7 +148,7 @@ const TaskCard = memo(({
               ))}
             </div>
           )}
-          <h4 className="text-[14px] font-medium text-brand-text line-clamp-2 leading-[1.4] group-hover:text-brand-accent transition-colors tracking-tight">{task.title}</h4>
+          <h4 className="text-[14px] font-medium text-brand-text leading-[1.4] group-hover:text-brand-accent transition-colors tracking-tight whitespace-pre-wrap">{task.title}</h4>
         </div>
         <div className={cn("w-6 h-6 rounded-full flex items-center justify-center shrink-0 transition-all", isDone ? "text-brand-success bg-brand-success/10" : "text-brand-muted/40 bg-surface2")}>
           {isDone ? <CheckCircle2 size={18} strokeWidth={2.5} /> : <Circle size={18} strokeWidth={2} />}
