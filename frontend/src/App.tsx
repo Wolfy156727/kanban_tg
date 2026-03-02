@@ -137,7 +137,6 @@ function App() {
           localStorage.setItem('token', data.token); localStorage.setItem('userId', data.user.id);
           if (data.workspaceId) localStorage.setItem('workspaceId', data.workspaceId);
           if (data.boardId) { localStorage.setItem('boardId', data.boardId); fetchBoardData(data.boardId, data.token, data.workspaceId); }
-          showToast(t('auth_success_msg', { id: data.user.id }), 'welcome');
           if (inviteCode) await handleJoinByInvite(inviteCode, data.token);
         } else setError(t('auth_failed'));
       } catch (err) { setError(t('network_error')); }
@@ -429,7 +428,7 @@ function App() {
   );
 
   const FilterBar = () => (
-    <div className="flex items-center gap-2 mb-6 overflow-x-auto pb-2 scrollbar-hide">
+    <div className={cn("flex items-center gap-2 mb-6 overflow-x-auto pb-2 scrollbar-hide", breakpoint !== 'wide' && "px-6 mt-4")}>
       {[
         { id: 'all', label: t('all_tasks'), icon: ListTodo },
         { id: 'me', label: t('my_tasks'), icon: UserIcon },
