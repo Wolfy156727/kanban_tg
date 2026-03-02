@@ -32,13 +32,13 @@ import { API_BASE_URL } from './shared/config/api';
 
 const Toast = memo(({ toast }: { toast: any }) => {
   return (
-    <AnimatePresence initial={false}>
+    <AnimatePresence mode="wait">
       {toast && (
         <motion.div 
-          initial={toast.type === 'welcome' ? { opacity: 0, y: -20, x: '-50%' } : { opacity: 0, y: 50, x: '-50%', scale: 0.9 }} 
-          animate={{ opacity: 1, y: 0, x: '-50%', scale: 1 }} 
-          exit={toast.type === 'welcome' ? { opacity: 0, y: -20, x: '-50%' } : { opacity: 0, y: 20, x: '-50%', scale: 0.9 }}
-          transition={{ duration: 0.2, ease: "easeOut" }}
+          initial={{ opacity: 0, y: -10 }} 
+          animate={{ opacity: 1, y: 0 }} 
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.15 }}
           className={cn(
             "fixed z-[200] px-8 py-4 rounded-[22px] shadow-brand-xl flex items-center gap-4 border backdrop-blur-xl min-w-[300px] justify-center", 
             toast.type === 'welcome' 
@@ -401,7 +401,7 @@ function App() {
           <Loader2 className="animate-spin text-brand-accent w-full h-full" strokeWidth={1.5} />
           <div className="absolute inset-0 flex items-center justify-center"><Hash size={24} className="text-brand-accent/40" /></div>
         </div>
-        <p className="font-medium uppercase tracking-[0.3em] text-brand-muted/60 text-[10px] animate-pulse">{t('loading')} v1.0.2</p>
+        <p className="font-medium uppercase tracking-[0.3em] text-brand-muted/60 text-[10px] animate-pulse">{t('loading')} v1.0.3</p>
       </div>
     );
   }
@@ -473,8 +473,20 @@ function App() {
               <AnimatePresence>
                 {isHeaderDropdownOpen && (
                   <>
-                    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-10 bg-brand-text/5 backdrop-blur-[2px]" onClick={() => setIsHeaderDropdownOpen(false)} />
-                    <motion.div initial={{ opacity: 0, y: 10, scale: 0.95 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 10, scale: 0.95 }} className="absolute top-full left-0 mt-4 w-60 bg-surface border border-brand-border/60 rounded-[28px] shadow-brand-2xl z-20 overflow-hidden py-3 p-2">
+                    <motion.div 
+                      initial={{ opacity: 0 }} 
+                      animate={{ opacity: 1 }} 
+                      exit={{ opacity: 0 }} 
+                      className="fixed inset-0 z-10 bg-brand-text/5 backdrop-blur-[2px]" 
+                      onClick={() => setIsHeaderDropdownOpen(false)} 
+                    />
+                    <motion.div 
+                      initial={{ opacity: 0, y: 5, scale: 0.98 }} 
+                      animate={{ opacity: 1, y: 0, scale: 1 }} 
+                      exit={{ opacity: 0, y: 5, scale: 0.98 }} 
+                      transition={{ duration: 0.1 }}
+                      className="absolute top-full left-0 mt-4 w-60 bg-surface border border-brand-border/60 rounded-[28px] shadow-brand-2xl z-20 overflow-hidden py-3 p-2"
+                    >
                       {[
                         { id: 'kanban', icon: LayoutDashboard, label: t('board') },
                         { id: 'list', icon: ListTodo, label: t('tasks') },

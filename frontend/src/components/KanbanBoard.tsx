@@ -107,7 +107,10 @@ const TaskCard = memo(({
   };
 
   return (
-    <div 
+    <motion.div 
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      transition={{ duration: 0.2 }}
       draggable={!isBulkMode}
       onDragStart={(e: any) => onDragStart(e, task.id)} 
       onDragEnd={(e: any) => onDragEnd(e)} 
@@ -169,7 +172,7 @@ const TaskCard = memo(({
         </div>
         <PriorityBadge priority={task.priority} t={t} />
       </div>
-    </div>
+    </motion.div>
   );
 });
 
@@ -298,21 +301,23 @@ const SortableColumn = ({
         onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={(e) => onDrop(e, column.id)}
         className="space-y-4 overflow-y-auto flex-1 px-1 scrollbar-hide pb-20 min-h-[500px] rounded-[28px]"
       >
-        {tasks.filter((t: any) => t.columnId === column.id).map((task: any) => (
-          <TaskCard 
-            key={task.id} 
-            task={task} 
-            isDone={!!column.isDone} 
-            isSelected={selectedTaskIds.includes(task.id)}
-            isBulkMode={isBulkMode}
-            onSelectTask={onSelectTask}
-            setSelectedTaskIds={setSelectedTaskIds}
-            onDragStart={onDragStart}
-            onDragEnd={onDragEnd}
-            setIsBulkMode={setIsBulkMode}
-            t={t}
-          />
-        ))}
+        <AnimatePresence initial={false}>
+          {tasks.filter((t: any) => t.columnId === column.id).map((task: any) => (
+            <TaskCard 
+              key={task.id} 
+              task={task} 
+              isDone={!!column.isDone} 
+              isSelected={selectedTaskIds.includes(task.id)}
+              isBulkMode={isBulkMode}
+              onSelectTask={onSelectTask}
+              setSelectedTaskIds={setSelectedTaskIds}
+              onDragStart={onDragStart}
+              onDragEnd={onDragEnd}
+              setIsBulkMode={setIsBulkMode}
+              t={t}
+            />
+          ))}
+        </AnimatePresence>
         
         {tasks.filter((t: any) => t.columnId === column.id).length === 0 && (
           <div 
