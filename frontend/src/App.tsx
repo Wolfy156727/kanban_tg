@@ -135,7 +135,20 @@ function App() {
     if (cachedData) {
       try {
         const parsed = JSON.parse(cachedData);
-        setColumns(parsed.columns || []);
+        let cachedCols = parsed.columns || [];
+        
+        // Restore column order from localStorage for cached data too
+        const savedOrder = localStorage.getItem(`column_order_${bId}`);
+        if (savedOrder && cachedCols.length > 0) {
+          const orderIds = JSON.parse(savedOrder);
+          const ordered = orderIds
+            .map((id: string) => cachedCols.find((c: any) => c.id === id))
+            .filter(Boolean);
+          const missing = cachedCols.filter((c: any) => !orderIds.includes(c.id));
+          cachedCols = [...ordered, ...missing];
+        }
+        
+        setColumns(cachedCols);
         setTasks(parsed.tasks || []);
         setBoardColor(parsed.color || '#2563EB');
       } catch (e) { console.error('Cache parse error', e); }
@@ -154,7 +167,24 @@ function App() {
 
       if (boardResp.ok) { 
         const d = await boardResp.json(); 
-        newColumns = d.columns;
+        let newCols = d.columns;
+        
+        // Restore column order from localStorage
+        const savedOrder = localStorage.getItem(`column_order_${bId}`);
+        if (savedOrder) {
+          try {
+            const orderIds = JSON.parse(savedOrder);
+            newCols = orderIds
+              .map((id: string) => newCols.find((c: any) => c.id === id))
+              .filter(Boolean);
+            
+            // Add any new columns that weren't in the saved order
+            const missingCols = d.columns.filter((c: any) => !orderIds.includes(c.id));
+            newCols = [...newCols, ...missingCols];
+          } catch (e) { console.error('Failed to restore column order', e); }
+        }
+        
+        newColumns = newCols;
         newColor = d.color || '#2563EB';
         setColumns(newColumns); 
         setBoardColor(newColor); 

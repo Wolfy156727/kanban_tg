@@ -11,6 +11,28 @@ import { useTranslation } from 'react-i18next';
 import { motion, AnimatePresence } from 'framer-motion';
 import { showCustomConfirm, showCustomPrompt, showCustomAlert } from './Dialogs';
 
+import { 
+  DndContext, 
+  DragOverlay, 
+  closestCenter, 
+  KeyboardSensor, 
+  PointerSensor, 
+  useSensor, 
+  useSensors,
+  type DragStartEvent,
+  type DragEndEvent,
+  defaultDropAnimationSideEffects
+} from '@dnd-kit/core';
+import {
+  arrayMove,
+  SortableContext,
+  sortableKeyboardCoordinates,
+  horizontalListSortingStrategy,
+  useSortable,
+} from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
+import { restrictToHorizontalAxis } from '@dnd-kit/modifiers';
+
 function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
@@ -42,6 +64,146 @@ interface Column {
 
 import { API_BASE_URL } from '../shared/config/api';
 
+const SortableColumn = ({ 
+  column, 
+  idx,
+  columnsCount,
+  breakpoint, 
+  boardColor, 
+  editingColumnId, 
+  tempColumnName, 
+  setTempColumnName, 
+  saveColumnName, 
+  startEditingColumn, 
+  handleDeleteColumn, 
+  handleCreateTask, 
+  tasks, 
+  onDragOver, 
+  onDragLeave, 
+  onDrop, 
+  translateColumnName,
+  t,
+  inputRef,
+  TaskCard,
+  scrollToIndex
+}: any) => {
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({ id: column.id });
+
+  const style = {
+    transform: CSS.Translate.toString(transform),
+    transition,
+    opacity: isDragging ? 0.5 : 1,
+  };
+
+  return (
+    <div 
+      ref={setNodeRef} 
+      style={style}
+      className={cn(
+        "flex flex-col shrink-0 snap-center relative", 
+        breakpoint === 'wide' ? "flex-1 min-w-[320px] max-w-[600px] px-0" : "w-full px-6"
+      )}
+    >
+      {/* Nav Arrows - Mobile Only */}
+      {breakpoint !== 'wide' && idx > 0 && (
+        <button onClick={() => scrollToIndex(idx - 1)} className="absolute left-2 top-1/2 -translate-y-1/2 w-12 h-12 flex items-center justify-center rounded-2xl bg-surface/80 backdrop-blur-xl border border-brand-border/40 shadow-brand-lg hover:bg-brand-accent hover:text-white transition-all z-20 group/btn active:scale-90">
+          <ChevronLeft size={28} className="text-brand-text group-hover/btn:text-white" />
+        </button>
+      )}
+      {breakpoint !== 'wide' && idx < columnsCount - 1 && (
+        <button onClick={() => scrollToIndex(idx + 1)} className="absolute right-2 top-1/2 -translate-y-1/2 w-12 h-12 flex items-center justify-center rounded-2xl bg-surface/80 backdrop-blur-xl border border-brand-border/40 shadow-brand-lg hover:bg-brand-accent hover:text-white transition-all z-20 group/btn active:scale-90">
+          <ChevronRight size={28} className="text-brand-text group-hover/btn:text-white" />
+        </button>
+      )}
+      
+      {/* Dots */}
+      {breakpoint !== 'wide' && (
+        <div className="absolute bottom-6 left-1/2 -translate-x-1/2 flex gap-2 z-20 bg-surface/40 backdrop-blur-md px-3 py-2 rounded-full border border-brand-border/20 shadow-sm">
+          {Array.from({ length: columnsCount }).map((_, i) => (
+            <div key={i} onClick={() => scrollToIndex(i)} className={cn("w-2 h-2 rounded-full transition-all duration-500 cursor-pointer shadow-sm", i === idx ? "bg-brand-accent w-6" : "bg-brand-muted/30 hover:bg-brand-muted/50")} />
+          ))}
+        </div>
+      )}
+
+      <div className="flex items-center justify-between px-3 mb-4 sticky top-0 bg-bg/90 backdrop-blur-xl z-10 py-3 border-b border-brand-border/10 rounded-b-[24px] shadow-sm">
+        <div className="absolute top-0 left-0 right-0 h-1 rounded-full opacity-80" style={{ backgroundColor: boardColor }} />
+        
+        {/* Drag Handle */}
+        <div 
+          {...attributes} 
+          {...listeners}
+          className="p-2 cursor-grab active:cursor-grabbing text-brand-muted/40 hover:text-brand-accent transition-colors shrink-0 -ml-2"
+        >
+          <Layout size={16} />
+        </div>
+
+        <div className="flex items-center gap-4 flex-1 min-w-0">
+          {editingColumnId === column.id ? (
+            <div className="flex items-center gap-2 flex-1 animate-in zoom-in-95 duration-200">
+              <input 
+                ref={inputRef} value={tempColumnName} onChange={(e) => setTempColumnName(e.target.value)}
+                onBlur={() => saveColumnName(column.id)} onKeyDown={(e) => e.key === 'Enter' && saveColumnName(column.id)}
+                className="bg-surface border-2 border-brand-accent px-4 py-2 rounded-xl text-sm font-medium uppercase tracking-tight text-brand-text w-full outline-none shadow-brand-sm"
+              />
+              <button onClick={() => saveColumnName(column.id)} className="w-10 h-10 rounded-xl bg-brand-success/10 text-brand-success flex items-center justify-center shrink-0 active:scale-90 transition-all"><Check size={20} strokeWidth={3} /></button>
+            </div>
+          ) : (
+            <div className="flex flex-col min-w-0 flex-1">
+              <h3 className="font-medium text-sm uppercase tracking-tight text-brand-text truncate leading-none mb-1.5" title={translateColumnName(column.name)}>{translateColumnName(column.name)}</h3>
+              <div className="flex items-center gap-2">
+                <div className="w-1.5 h-1.5 rounded-full bg-brand-accent shadow-[0_0_8px_rgba(79,70,229,0.5)]" />
+                <span className="text-[10px] font-medium text-brand-muted/60 uppercase tracking-widest">
+                  {tasks.filter((t: any) => t.columnId === column.id).length} {t('items')}
+                </span>
+              </div>
+            </div>
+          )}
+        </div>
+        <div className="flex items-center gap-1.5 shrink-0 ml-4">
+          {editingColumnId !== column.id && (
+            <>
+              {tasks.filter((t: any) => t.columnId === column.id).length === 0 && (
+                <button onClick={() => handleDeleteColumn(column.id)} className="w-10 h-10 text-brand-muted hover:text-brand-danger transition-all rounded-xl hover:bg-brand-danger/5 flex items-center justify-center active:scale-90"><Trash2 size={16} /></button>
+              )}
+              <button onClick={() => startEditingColumn(column)} className="w-10 h-10 text-brand-muted hover:text-brand-accent transition-all rounded-xl hover:bg-brand-accent/5 flex items-center justify-center active:scale-90"><Pencil size={16} /></button>
+            </>
+          )}
+          <button onClick={() => handleCreateTask(column.id)} className="w-10 h-10 bg-brand-accent/10 text-brand-accent hover:bg-brand-accent hover:text-white transition-all rounded-xl flex items-center justify-center active:scale-90 shadow-sm"><Plus size={22} /></button>
+        </div>
+      </div>
+
+      <div 
+        onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={(e) => onDrop(e, column.id)}
+        className="space-y-4 overflow-y-auto flex-1 px-1 scrollbar-hide pb-20 min-h-[500px] transition-colors duration-300 rounded-[28px]"
+      >
+        <AnimatePresence mode="popLayout">
+          {tasks.filter((t: any) => t.columnId === column.id).map((task: any) => (
+            <TaskCard key={task.id} task={task} isDone={!!column.isDone} />
+          ))}
+        </AnimatePresence>
+        
+        {tasks.filter((t: any) => t.columnId === column.id).length === 0 && (
+          <motion.div 
+            initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }}
+            onClick={() => handleCreateTask(column.id)}
+            className="h-40 border-2 border-dashed border-brand-border/40 rounded-[28px] flex flex-col items-center justify-center bg-surface2/20 hover:bg-brand-accent/[0.03] hover:border-brand-accent/30 transition-all cursor-pointer mt-4 group"
+          >
+             <div className="w-14 h-14 rounded-full bg-surface border border-brand-border/50 flex items-center justify-center text-brand-muted/40 mb-4 group-hover:scale-110 group-hover:text-brand-accent/60 transition-all shadow-sm"><Plus size={32} /></div>
+             <p className="font-medium text-[10px] uppercase tracking-[0.2em] text-brand-muted/50 group-hover:text-brand-accent/60 transition-colors">{t('add_task')}</p>
+          </motion.div>
+        )}
+      </div>
+    </div>
+  );
+};
+
 const KanbanBoard = ({ 
   token, workspaceId, boardId, columns, tasks, boardColor = '#2563EB',
   onTasksChange, onColumnsChange, onSelectTask 
@@ -61,6 +223,40 @@ const KanbanBoard = ({
   const scrollRef = useRef<HTMLDivElement>(null);
   const [canScrollLeft, setCanScrollLeft] = useState(false);
   const [canScrollRight, setCanScrollRight] = useState(false);
+  const [activeId, setActiveId] = useState<string | null>(null);
+
+  const sensors = useSensors(
+    useSensor(PointerSensor, {
+      activationConstraint: {
+        distance: 8,
+      },
+    }),
+    useSensor(KeyboardSensor, {
+      coordinateGetter: sortableKeyboardCoordinates,
+    })
+  );
+
+  const handleDragStart = (event: DragStartEvent) => {
+    setActiveId(event.active.id as string);
+  };
+
+  const handleDragEnd = (event: DragEndEvent) => {
+    const { active, over } = event;
+    setActiveId(null);
+
+    if (over && active.id !== over.id) {
+      const oldIndex = columns.findIndex((col) => col.id === active.id);
+      const newIndex = columns.findIndex((col) => col.id === over.id);
+      
+      const newColumns = arrayMove(columns, oldIndex, newIndex);
+      onColumnsChange(newColumns);
+      
+      // Save order to localStorage
+      if (boardId) {
+        localStorage.setItem(`column_order_${boardId}`, JSON.stringify(newColumns.map(c => c.id)));
+      }
+    }
+  };
 
   const checkScroll = () => {
     if (scrollRef.current) {
@@ -445,103 +641,89 @@ const KanbanBoard = ({
         </button>
       )}
 
-      <div 
-        ref={scrollRef}
-        onScroll={checkScroll}
-        className={cn(
-          "flex overflow-x-auto pb-12 h-full scroll-smooth", 
-          breakpoint === 'wide' ? "gap-6 px-4 custom-scrollbar" : "gap-0 px-0 snap-x snap-mandatory scrollbar-hide"
-        )}
+      <DndContext 
+        sensors={sensors}
+        collisionDetection={closestCenter}
+        onDragStart={handleDragStart}
+        onDragEnd={handleDragEnd}
+        modifiers={[restrictToHorizontalAxis]}
       >
-        {columns.map((column, idx) => (
-          <div key={column.id} className={cn("flex flex-col shrink-0 snap-center relative", breakpoint === 'wide' ? "flex-1 min-w-[320px] max-w-[600px] px-0" : "w-full px-6")}>
-            {/* Nav Arrows - Mobile Only */}
-            {breakpoint !== 'wide' && idx > 0 && (
-              <button onClick={() => scrollToIndex(idx - 1)} className="absolute left-2 top-1/2 -translate-y-1/2 w-12 h-12 flex items-center justify-center rounded-2xl bg-surface/80 backdrop-blur-xl border border-brand-border/40 shadow-brand-lg hover:bg-brand-accent hover:text-white transition-all z-20 group/btn active:scale-90">
-                <ChevronLeft size={28} className="text-brand-text group-hover/btn:text-white" />
-              </button>
-            )}
-            {breakpoint !== 'wide' && idx < columns.length - 1 && (
-              <button onClick={() => scrollToIndex(idx + 1)} className="absolute right-2 top-1/2 -translate-y-1/2 w-12 h-12 flex items-center justify-center rounded-2xl bg-surface/80 backdrop-blur-xl border border-brand-border/40 shadow-brand-lg hover:bg-brand-accent hover:text-white transition-all z-20 group/btn active:scale-90">
-                <ChevronRight size={28} className="text-brand-text group-hover/btn:text-white" />
-              </button>
-            )}
-            
-            {/* Dots */}
-            {breakpoint !== 'wide' && (
-              <div className="absolute bottom-6 left-1/2 -translate-x-1/2 flex gap-2 z-20 bg-surface/40 backdrop-blur-md px-3 py-2 rounded-full border border-brand-border/20 shadow-sm">
-                {columns.map((_, i) => (
-                  <div key={i} onClick={() => scrollToIndex(i)} className={cn("w-2 h-2 rounded-full transition-all duration-500 cursor-pointer shadow-sm", i === idx ? "bg-brand-accent w-6" : "bg-brand-muted/30 hover:bg-brand-muted/50")} />
-                ))}
-              </div>
-            )}
+        <div 
+          ref={scrollRef}
+          onScroll={checkScroll}
+          className={cn(
+            "flex overflow-x-auto pb-12 h-full scroll-smooth", 
+            breakpoint === 'wide' ? "gap-6 px-4 custom-scrollbar" : "gap-0 px-0 snap-x snap-mandatory scrollbar-hide"
+          )}
+        >
+          <SortableContext items={columns.map(c => c.id)} strategy={horizontalListSortingStrategy}>
+            {columns.map((column, idx) => (
+              <SortableColumn 
+                key={column.id}
+                column={column}
+                idx={idx}
+                columnsCount={columns.length}
+                breakpoint={breakpoint}
+                boardColor={boardColor}
+                editingColumnId={editingColumnId}
+                tempColumnName={tempColumnName}
+                setTempColumnName={setTempColumnName}
+                saveColumnName={saveColumnName}
+                startEditingColumn={startEditingColumn}
+                handleDeleteColumn={handleDeleteColumn}
+                handleCreateTask={handleCreateTask}
+                tasks={tasks}
+                onDragOver={onDragOver}
+                onDragLeave={onDragLeave}
+                onDrop={onDrop}
+                translateColumnName={translateColumnName}
+                t={t}
+                inputRef={inputRef}
+                TaskCard={TaskCard}
+                scrollToIndex={scrollToIndex}
+              />
+            ))}
+          </SortableContext>
+        </div>
 
-            <div className="flex items-center justify-between px-3 mb-4 sticky top-0 bg-bg/90 backdrop-blur-xl z-10 py-3 border-b border-brand-border/10 rounded-b-[24px] shadow-sm">
-              <div className="absolute top-0 left-0 right-0 h-1 rounded-full opacity-80" style={{ backgroundColor: boardColor }} />
-              <div className="flex items-center gap-4 flex-1 min-w-0">
-                {editingColumnId === column.id ? (
-                  <div className="flex items-center gap-2 flex-1 animate-in zoom-in-95 duration-200">
-                    <input 
-                      ref={inputRef} value={tempColumnName} onChange={(e) => setTempColumnName(e.target.value)}
-                      onBlur={() => saveColumnName(column.id)} onKeyDown={(e) => e.key === 'Enter' && saveColumnName(column.id)}
-                      className="bg-surface border-2 border-brand-accent px-4 py-2 rounded-xl text-sm font-medium uppercase tracking-tight text-brand-text w-full outline-none shadow-brand-sm"
-                    />
-                    <button onClick={() => saveColumnName(column.id)} className="w-10 h-10 rounded-xl bg-brand-success/10 text-brand-success flex items-center justify-center shrink-0 active:scale-90 transition-all"><Check size={20} strokeWidth={3} /></button>
-                  </div>
-                ) : (
-                  <>
-                    <div className="p-2.5 bg-brand-accent/5 rounded-xl border border-brand-accent/10 shadow-inner">
-                      <Layout size={16} className="text-brand-accent" />
-                    </div>
-                    <div className="flex flex-col min-w-0 flex-1">
-                      <h3 className="font-medium text-sm uppercase tracking-tight text-brand-text truncate leading-none mb-1.5" title={translateColumnName(column.name)}>{translateColumnName(column.name)}</h3>
-                      <div className="flex items-center gap-2">
-                        <div className="w-1.5 h-1.5 rounded-full bg-brand-accent shadow-[0_0_8px_rgba(79,70,229,0.5)]" />
-                        <span className="text-[10px] font-medium text-brand-muted/60 uppercase tracking-widest">
-                          {tasks.filter(t => t.columnId === column.id).length} {t('items')}
-                        </span>
-                      </div>
-                    </div>
-                  </>
-                )}
-              </div>
-              <div className="flex items-center gap-1.5 shrink-0 ml-4">
-                {editingColumnId !== column.id && (
-                  <>
-                    {tasks.filter(t => t.columnId === column.id).length === 0 && (
-                      <button onClick={() => handleDeleteColumn(column.id)} className="w-10 h-10 text-brand-muted hover:text-brand-danger transition-all rounded-xl hover:bg-brand-danger/5 flex items-center justify-center active:scale-90"><Trash2 size={16} /></button>
-                    )}
-                    <button onClick={() => startEditingColumn(column)} className="w-10 h-10 text-brand-muted hover:text-brand-accent transition-all rounded-xl hover:bg-brand-accent/5 flex items-center justify-center active:scale-90"><Pencil size={16} /></button>
-                  </>
-                )}
-                <button onClick={() => handleCreateTask(column.id)} className="w-10 h-10 bg-brand-accent/10 text-brand-accent hover:bg-brand-accent hover:text-white transition-all rounded-xl flex items-center justify-center active:scale-90 shadow-sm"><Plus size={22} /></button>
-              </div>
+        <DragOverlay dropAnimation={{
+          sideEffects: defaultDropAnimationSideEffects({
+            styles: {
+              active: {
+                opacity: '0.5',
+              },
+            },
+          }),
+        }}>
+          {activeId ? (
+            <div className="w-[320px] opacity-80 pointer-events-none">
+              <SortableColumn 
+                column={columns.find(c => c.id === activeId)}
+                idx={columns.findIndex(c => c.id === activeId)}
+                columnsCount={columns.length}
+                breakpoint={breakpoint}
+                boardColor={boardColor}
+                editingColumnId={null}
+                tempColumnName=""
+                setTempColumnName={() => {}}
+                saveColumnName={() => {}}
+                startEditingColumn={() => {}}
+                handleDeleteColumn={() => {}}
+                handleCreateTask={() => {}}
+                tasks={tasks}
+                onDragOver={() => {}}
+                onDragLeave={() => {}}
+                onDrop={() => {}}
+                translateColumnName={translateColumnName}
+                t={t}
+                inputRef={null}
+                TaskCard={TaskCard}
+                scrollToIndex={scrollToIndex}
+              />
             </div>
-
-            <div 
-              onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={(e) => onDrop(e, column.id)}
-              className="space-y-4 overflow-y-auto flex-1 px-1 scrollbar-hide pb-20 min-h-[500px] transition-colors duration-300 rounded-[28px]"
-            >
-              <AnimatePresence mode="popLayout">
-                {tasks.filter(t => t.columnId === column.id).map(task => (
-                  <TaskCard key={task.id} task={task} isDone={!!column.isDone} />
-                ))}
-              </AnimatePresence>
-              
-              {tasks.filter(t => t.columnId === column.id).length === 0 && (
-                <motion.div 
-                  initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }}
-                  onClick={() => handleCreateTask(column.id)}
-                  className="h-40 border-2 border-dashed border-brand-border/40 rounded-[28px] flex flex-col items-center justify-center bg-surface2/20 hover:bg-brand-accent/[0.03] hover:border-brand-accent/30 transition-all cursor-pointer mt-4 group"
-                >
-                   <div className="w-14 h-14 rounded-full bg-surface border border-brand-border/50 flex items-center justify-center text-brand-muted/40 mb-4 group-hover:scale-110 group-hover:text-brand-accent/60 transition-all shadow-sm"><Plus size={32} /></div>
-                   <p className="font-medium text-[10px] uppercase tracking-[0.2em] text-brand-muted/50 group-hover:text-brand-accent/60 transition-colors">{t('add_task')}</p>
-                </motion.div>
-              )}
-            </div>
-          </div>
-        ))}
-      </div>
+          ) : null}
+        </DragOverlay>
+      </DndContext>
       <BulkActionBar />
     </div>
   );

@@ -1,17 +1,24 @@
 import paramiko
 
-hostname = "195.43.142.246"
+hostname = "45.8.230.12"
 username = "root"
-password = "UsDc71gP4l"
+password = "Itg5DkBz7z" # New server credentials
 
 def check_pm2_logs():
     client = paramiko.SSHClient()
     client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
     client.connect(hostname, username=username, password=password)
     
-    # Check all pm2 logs
-    stdin, stdout, stderr = client.exec_command("pm2 logs --lines 100 --no-colors")
-    print(stdout.read().decode('utf-8', errors='replace').encode('ascii', 'ignore').decode('ascii'))
+    # Check all pm2 status and logs
+    print("--- STATUS ---")
+    stdin, stdout, stderr = client.exec_command("pm2 status")
+    out = stdout.read().decode('utf-8', errors='replace')
+    print(out.encode('ascii', errors='replace').decode('ascii'))
+    
+    print("--- LOGS ---")
+    stdin, stdout, stderr = client.exec_command("cat /root/.pm2/logs/tg-task-out.log | tail -n 50 && cat /root/.pm2/logs/tg-task-error.log | tail -n 50")
+    out = stdout.read().decode('utf-8', errors='replace')
+    print(out.encode('ascii', errors='replace').decode('ascii'))
     
     client.close()
 

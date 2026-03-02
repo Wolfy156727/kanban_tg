@@ -10,7 +10,7 @@ import path from 'path';
 const app = express();
 
 // Security & Performance Middleware
-app.set('trust proxy', true);
+app.set('trust proxy', 1); // Trust first proxy (Nginx)
 app.use(compression());
 app.use(pinoHttp({ logger }));
 
@@ -19,7 +19,7 @@ const limiter = rateLimit({
   max: 1000, // Limit each IP to 1000 requests per windowMs
   standardHeaders: true,
   legacyHeaders: false,
-  validate: { xForwardedForHeader: false },
+  validate: { trustProxy: false },
   message: { error: 'Too many requests, please try again later.' }
 });
 
@@ -27,7 +27,7 @@ const limiter = rateLimit({
 const authLimiter = rateLimit({
   windowMs: 60 * 1000, // 1 minute
   max: 20, // 20 requests per minute
-  validate: { xForwardedForHeader: false },
+  validate: { trustProxy: false },
   message: { error: 'Too many login attempts, please try again later.' }
 });
 
