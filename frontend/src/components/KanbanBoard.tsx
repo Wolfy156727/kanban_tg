@@ -296,7 +296,7 @@ const SortableColumn = ({
 
       <div 
         onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={(e) => onDrop(e, column.id)}
-        className="space-y-4 overflow-y-auto flex-1 px-1 scrollbar-hide pb-20 min-h-[500px] transition-colors duration-300 rounded-[28px]"
+        className="space-y-4 overflow-y-auto flex-1 px-1 scrollbar-hide pb-20 min-h-[500px] rounded-[28px]"
       >
         {tasks.filter((t: any) => t.columnId === column.id).map((task: any) => (
           <TaskCard 

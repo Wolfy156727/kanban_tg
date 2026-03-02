@@ -401,7 +401,7 @@ function App() {
           <Loader2 className="animate-spin text-brand-accent w-full h-full" strokeWidth={1.5} />
           <div className="absolute inset-0 flex items-center justify-center"><Hash size={24} className="text-brand-accent/40" /></div>
         </div>
-        <p className="font-medium uppercase tracking-[0.3em] text-brand-muted/60 text-[10px] animate-pulse">{t('loading')}</p>
+        <p className="font-medium uppercase tracking-[0.3em] text-brand-muted/60 text-[10px] animate-pulse">{t('loading')} v1.0.2</p>
       </div>
     );
   }
@@ -462,7 +462,7 @@ function App() {
     <div className={cn("min-h-screen bg-bg flex selection:bg-brand-accent/10", breakpoint === 'wide' ? "flex-row" : "flex-col")}>
       {breakpoint === 'wide' && <Sidebar />}
       <div className={cn("flex-1 flex flex-col min-w-0 overflow-hidden relative", breakpoint !== 'wide' && "pt-[10vh]")}>
-        <header className={cn("bg-surface/80 backdrop-blur-xl border-b border-brand-border/50 flex items-center justify-between sticky top-0 z-30 transition-all", breakpoint === 'wide' ? "h-20 px-8" : "h-[100px] px-6 pt-[env(safe-area-inset-top,20px)]")}>
+        <header className={cn("bg-surface/80 backdrop-blur-xl border-b border-brand-border/50 flex items-center justify-between sticky top-0 z-30", breakpoint === 'wide' ? "h-20 px-8" : "h-[100px] px-6 pt-[env(safe-area-inset-top,20px)]")}>
           {breakpoint !== 'wide' && (
             <div className="relative">
               <button onClick={() => setIsHeaderDropdownOpen(!isHeaderDropdownOpen)} className="flex items-center gap-3 active:scale-95 transition-all p-2 -ml-2 rounded-2xl hover:bg-surface2/50 group">

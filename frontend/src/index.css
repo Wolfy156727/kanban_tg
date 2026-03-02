@@ -116,7 +116,11 @@ body {
 /* Tap Targets */
 button, a, .interactive {
   cursor: pointer;
-  transition: all 150ms ease;
+}
+
+* {
+  transition: none !important;
+  animation: none !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
