@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo, memo } from 'react';
 import { 
   LayoutDashboard, ListTodo, Inbox, Settings, Plus, Search, 
   ChevronDown, ShieldAlert, LogIn, Loader2, RefreshCcw, 
@@ -30,6 +30,33 @@ declare global {
 
 import { API_BASE_URL } from './shared/config/api';
 
+const Toast = memo(({ toast }: { toast: any }) => {
+  return (
+    <AnimatePresence initial={false}>
+      {toast && (
+        <motion.div 
+          initial={toast.type === 'welcome' ? { opacity: 0, y: -20, x: '-50%' } : { opacity: 0, y: 50, x: '-50%', scale: 0.9 }} 
+          animate={{ opacity: 1, y: 0, x: '-50%', scale: 1 }} 
+          exit={toast.type === 'welcome' ? { opacity: 0, y: -20, x: '-50%' } : { opacity: 0, y: 20, x: '-50%', scale: 0.9 }}
+          transition={{ duration: 0.2, ease: "easeOut" }}
+          className={cn(
+            "fixed z-[200] px-8 py-4 rounded-[22px] shadow-brand-xl flex items-center gap-4 border backdrop-blur-xl min-w-[300px] justify-center", 
+            toast.type === 'welcome' 
+              ? "top-6 left-1/2 -translate-x-1/2 bg-brand-success/20 border-brand-success/30 text-brand-success font-medium" : 
+            toast.type === 'success' ? "bottom-24 left-1/2 -translate-x-1/2 bg-brand-success/90 border-brand-success/20 text-white font-medium" : 
+            "bottom-24 left-1/2 -translate-x-1/2 bg-brand-danger/90 border-brand-danger/20 text-white font-medium"
+          )}
+        >
+          {toast.type === 'welcome' ? <CheckCircle2 size={20} /> : (toast.type === 'success' ? <CheckCircle2 size={22} /> : <ShieldAlert size={22} />)}
+          <span className={cn("text-sm uppercase tracking-widest leading-none", toast.type === 'welcome' ? "font-medium normal-case tracking-tight" : "font-medium")}>
+            {toast.message}
+          </span>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+});
+
 function App() {
   const { t } = useTranslation();
   const [user, setUser] = useState<any>(null);
@@ -58,7 +85,7 @@ function App() {
     if (window.Telegram?.WebApp?.HapticFeedback && type !== 'welcome') {
       window.Telegram.WebApp.HapticFeedback.notificationOccurred(type === 'error' ? 'error' : 'success');
     }
-    setTimeout(() => setToast(null), type === 'welcome' ? 3000 : 3000);
+    setTimeout(() => setToast(null), 3000);
   };
 
   useEffect(() => {
@@ -218,12 +245,10 @@ function App() {
   useEffect(() => { initApp(); }, []);
 
   const [contextLoading, setContextLoading] = useState(false);
-
   const [originalContext, setOriginalContext] = useState<any>(null);
 
   const fetchTaskContext = async (task: any) => {
     if (!token) return;
-    // If task belongs to current board, we already have context
     if (task.boardId === boardId) {
       setSelectedTask(task);
       return;
@@ -231,10 +256,7 @@ function App() {
 
     try {
       setContextLoading(true);
-      // Save current context to restore later
       setOriginalContext({ columns, members, labels, boardId, workspaceId });
-
-      // Fetch board details (including columns)
       const boardResp = await fetch(`${API_BASE_URL}/boards/${task.boardId}`, { 
         headers: { 'Authorization': `Bearer ${token}` } 
       });
@@ -242,12 +264,10 @@ function App() {
       if (boardResp.ok) {
         const bData = await boardResp.json();
         setColumns(bData.columns);
-        
         const lResp = await fetch(`${API_BASE_URL}/workspaces/${task.workspaceId}/labels`, { 
           headers: { 'Authorization': `Bearer ${token}` } 
         });
         if (lResp.ok) setLabels(await lResp.json());
-        
         const wsResp = await fetch(`${API_BASE_URL}/workspaces`, { 
           headers: { 'Authorization': `Bearer ${token}` } 
         });
@@ -262,7 +282,6 @@ function App() {
             })));
           }
         }
-        
         setSelectedTask(task);
       }
     } catch (err) {
@@ -351,6 +370,19 @@ function App() {
     );
   };
 
+  const filteredTasks = useMemo(() => tasks.filter(t => {
+    if (activeFilter === 'all') return true;
+    if (activeFilter === 'me') return t.assigneeUserId === user?.id?.toString() || t.assignee?.id === user?.id?.toString();
+    if (activeFilter === 'urgent') return t.priority === 1 || t.priority === 2;
+    if (activeFilter === 'soon') {
+      if (!t.dueAt) return false;
+      const due = new Date(t.dueAt);
+      const diff = due.getTime() - Date.now();
+      return diff > 0 && diff < 3 * 24 * 60 * 60 * 1000; // Next 3 days
+    }
+    return true;
+  }), [tasks, activeFilter, user]);
+
   if (inviteToProcess && !token) {
     return (
       <div className="min-h-screen bg-bg flex flex-col items-center justify-center p-10 text-center">
@@ -363,7 +395,7 @@ function App() {
   }
 
   if (loading) {
-  return (
+    return (
       <div className="min-h-screen bg-bg flex flex-col items-center justify-center p-8">
         <div className="relative w-20 h-20 mb-8">
           <Loader2 className="animate-spin text-brand-accent w-full h-full" strokeWidth={1.5} />
@@ -395,44 +427,6 @@ function App() {
       )}
     </aside>
   );
-
-  const Toast = () => (
-    <AnimatePresence>
-      {toast && (
-        <motion.div 
-          initial={toast.type === 'welcome' ? { opacity: 0, y: -100, x: (toast.type === 'welcome' && breakpoint === 'wide') ? '-50%' : '-50%' } : { opacity: 0, y: 50, x: '-50%', scale: 0.9 }} 
-          animate={{ opacity: 1, y: 0, x: (toast.type === 'welcome' && breakpoint === 'wide') ? '-50%' : '-50%', scale: 1 }} 
-          exit={toast.type === 'welcome' ? { opacity: 0, y: -100, x: (toast.type === 'welcome' && breakpoint === 'wide') ? '-50%' : '-50%' } : { opacity: 0, y: 20, x: '-50%', scale: 0.9 }}
-          transition={{ type: 'spring', damping: 25, stiffness: 80, mass: 1.2 }}
-          className={cn(
-            "fixed z-[200] px-8 py-4 rounded-[22px] shadow-brand-xl flex items-center gap-4 border backdrop-blur-xl min-w-[300px] justify-center transition-all duration-700", 
-            toast.type === 'welcome' 
-              ? (breakpoint === 'wide' ? "top-10 right-10 left-auto" : "top-6 left-1/2 -translate-x-1/2") + " bg-brand-success/20 border-brand-success/30 text-brand-success font-medium" : 
-            toast.type === 'success' ? "bottom-24 left-1/2 -translate-x-1/2 bg-brand-success/90 border-brand-success/20 text-white font-medium" : 
-            "bottom-24 left-1/2 -translate-x-1/2 bg-brand-danger/90 border-brand-danger/20 text-white font-medium"
-          )}
-        >
-          {toast.type === 'welcome' ? <CheckCircle2 size={20} /> : (toast.type === 'success' ? <CheckCircle2 size={22} /> : <ShieldAlert size={22} />)}
-          <span className={cn("text-sm uppercase tracking-widest leading-none", toast.type === 'welcome' ? "font-medium normal-case tracking-tight" : "font-medium")}>
-            {toast.message}
-          </span>
-        </motion.div>
-      )}
-    </AnimatePresence>
-  );
-
-  const filteredTasks = tasks.filter(t => {
-    if (activeFilter === 'all') return true;
-    if (activeFilter === 'me') return t.assigneeUserId === user?.id?.toString() || t.assignee?.id === user?.id?.toString();
-    if (activeFilter === 'urgent') return t.priority === 1 || t.priority === 2;
-    if (activeFilter === 'soon') {
-      if (!t.dueAt) return false;
-      const due = new Date(t.dueAt);
-      const diff = due.getTime() - Date.now();
-      return diff > 0 && diff < 3 * 24 * 60 * 60 * 1000; // Next 3 days
-    }
-    return true;
-  });
 
   const FilterBar = () => (
     <div className="flex items-center gap-2 mb-6 overflow-x-auto pb-2 scrollbar-hide">
@@ -525,7 +519,7 @@ function App() {
             )}
           </div>
         </header>
-        <main className={cn("flex-1 overflow-auto transition-colors duration-1000 custom-scrollbar", breakpoint !== 'wide' ? (activeTab === 'kanban' ? "safe-p-bottom" : "safe-p-bottom px-4") : "p-6 sm:p-10")} style={activeTab === 'kanban' ? { backgroundColor: `${boardColor}03` } : {}}>
+        <main className={cn("flex-1 overflow-auto custom-scrollbar", breakpoint !== 'wide' ? (activeTab === 'kanban' ? "safe-p-bottom" : "safe-p-bottom px-4") : "p-6 sm:p-10")} style={activeTab === 'kanban' ? { backgroundColor: `${boardColor}03` } : {}}>
           {error ? (
             <div className="max-w-md mx-auto mt-24 text-center p-10 bg-surface rounded-[32px] border border-brand-danger/20 shadow-brand-xl animate-in zoom-in-95 duration-500">
               <div className="w-20 h-20 bg-brand-danger/10 rounded-[24px] flex items-center justify-center text-brand-danger mx-auto mb-8 shadow-sm"><ShieldAlert size={48} /></div>
@@ -589,7 +583,7 @@ function App() {
           )}
         </AnimatePresence>
         <AnimatePresence>{selectedTask && <TaskDetails task={selectedTask} columns={columns} members={members} labels={labels} breakpoint={breakpoint} onClose={handleCloseTaskDetails} onUpdate={handleUpdateTask} onDelete={handleDeleteTask} />}</AnimatePresence>
-        <Toast />
+        <Toast toast={toast} />
         <DialogContainer />
       </div>
     </div>
