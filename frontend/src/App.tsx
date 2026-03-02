@@ -576,8 +576,8 @@ function App() {
         </main>
         {breakpoint !== 'wide' && (
           <>
-            <button onClick={() => activeTab === 'kanban' ? (window as any)._triggerCreateColumn?.() : (window as any)._triggerCreateTask?.()} className="fixed bottom-32 right-8 w-16 h-16 bg-brand-accent text-white rounded-[22px] shadow-brand-2xl flex items-center justify-center z-40 active:scale-90 transition-all ring-4 ring-white/20"><Plus size={32} strokeWidth={3} /></button>
-            <nav className="fixed bottom-0 left-0 right-0 bg-surface/80 backdrop-blur-2xl border-t border-brand-border/40 px-4 flex h-[103px] pt-2 pb-[env(safe-area-inset-bottom,16px)] z-40 shadow-[0_-10px_40px_rgba(0,0,0,0.04)] rounded-t-[32px]">
+            <button onClick={() => activeTab === 'kanban' ? (window as any)._triggerCreateColumn?.() : (window as any)._triggerCreateTask?.()} className="fixed bottom-36 right-8 w-16 h-16 bg-brand-accent text-white rounded-[22px] shadow-brand-2xl flex items-center justify-center z-40 active:scale-90 transition-all ring-4 ring-white/20"><Plus size={32} strokeWidth={3} /></button>
+            <nav className="fixed bottom-6 left-4 right-4 bg-surface/90 backdrop-blur-2xl border border-brand-border/40 px-4 flex h-[88px] pt-2 pb-2 z-40 shadow-brand-2xl rounded-[32px]">
               <NavItem id="kanban" icon={LayoutDashboard} label={t('board')} />
               <NavItem id="list" icon={ListTodo} label={t('tasks')} />
               <NavItem id="analytics" icon={BarChart3} label={t('analytics')} />

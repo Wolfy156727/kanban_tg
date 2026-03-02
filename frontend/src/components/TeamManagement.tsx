@@ -339,108 +339,159 @@ const TeamManagement = ({ token, user, onBoardColorChange, onBoardSwitch }: { to
   if (loading) return <div className="p-8 space-y-6">{[1, 2, 3].map(i => <div key={i} className="h-48 skeleton rounded-[28px] shadow-sm" />)}</div>;
 
   return (
-    <div className="p-6 sm:p-10 space-y-10 pb-32 animate-in fade-in duration-700">
-      <div className="flex items-center justify-between">
+    <div className="p-6 sm:p-10 space-y-10 pb-40 animate-in fade-in duration-700">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6">
         <div className="flex items-center gap-4">
-          <div className="p-3.5 bg-brand-accent/10 rounded-2xl text-brand-accent shadow-sm border border-brand-accent/10"><Users size={24} /></div>
-          <h2 className="text-xl sm:text-2xl font-medium uppercase tracking-widest text-brand-text">{t('team_management')}</h2>
+          <div className="p-4 bg-brand-accent/10 rounded-[22px] text-brand-accent shadow-brand-sm border border-brand-accent/10">
+            <Users size={28} />
+          </div>
+          <div>
+            <h2 className="text-2xl font-semibold tracking-tight text-brand-text uppercase">{t('team_management')}</h2>
+            <p className="text-[10px] font-medium text-brand-muted/60 uppercase tracking-[0.2em] mt-1">{workspaces.length} {t('workspaces')}</p>
+          </div>
         </div>
         <div className="flex gap-3">
-          <button onClick={() => setIsEditingBio(!isEditingBio)} className={cn("w-12 h-12 rounded-2xl flex items-center justify-center transition-all active:scale-90 shadow-brand-sm border", isEditingBio ? "bg-brand-accent text-white border-transparent shadow-brand" : "bg-surface text-brand-muted border-brand-border/50 hover:border-brand-accent/30")}>
-            <UserIcon size={22} />
+          <button 
+            onClick={() => setIsEditingBio(!isEditingBio)} 
+            className={cn(
+              "flex-1 sm:flex-none px-6 h-14 rounded-[20px] flex items-center justify-center gap-3 transition-all active:scale-95 shadow-brand-sm border font-medium uppercase text-[10px] tracking-widest", 
+              isEditingBio ? "bg-brand-accent text-white border-transparent shadow-brand" : "bg-surface text-brand-muted border-brand-border/50 hover:border-brand-accent/30"
+            )}
+          >
+            <UserIcon size={18} />
+            <span>{t('my_profile')}</span>
           </button>
-          <button onClick={() => setShowCreateModal(true)} className="w-12 h-12 bg-brand-accent text-white rounded-2xl shadow-brand flex items-center justify-center active:scale-90 transition-all ring-4 ring-brand-accent/10">
-            <Plus size={24} strokeWidth={3} />
+          <button 
+            onClick={() => setShowCreateModal(true)} 
+            className="px-6 h-14 bg-brand-accent text-white rounded-[20px] shadow-brand flex items-center justify-center gap-3 active:scale-95 transition-all ring-4 ring-brand-accent/10 font-medium uppercase text-[10px] tracking-widest"
+          >
+            <Plus size={20} strokeWidth={3} />
+            <span>{t('create')}</span>
           </button>
         </div>
       </div>
 
       <AnimatePresence>
         {isEditingBio && (
-          <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden">
-            <div className="p-8 bg-surface rounded-[32px] border border-brand-border/60 shadow-brand-lg space-y-6">
+          <motion.div initial={{ opacity: 0, y: -20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -20 }} className="overflow-hidden">
+            <div className="p-8 bg-surface2/30 rounded-[32px] border-2 border-dashed border-brand-border/60 shadow-inner space-y-6">
               <div className="flex items-center gap-3">
-                <Info size={14} className="text-brand-accent" />
-                <h3 className="text-[10px] font-medium uppercase tracking-[0.2em] text-brand-muted/80">{t('my_profile')}</h3>
+                <div className="w-8 h-8 rounded-full bg-brand-accent/10 flex items-center justify-center text-brand-accent">
+                  <Info size={14} />
+                </div>
+                <h3 className="text-[11px] font-bold uppercase tracking-[0.2em] text-brand-text">{t('about_me')}</h3>
               </div>
-              <textarea value={myBio} onChange={(e) => setMyBio(e.target.value)} className="w-full h-32 bg-surface2/30 border-2 border-dashed border-brand-border/60 rounded-2xl p-5 text-brand-text text-[15px] focus:border-brand-accent/40 focus:bg-surface2/50 outline-none transition-all resize-none shadow-inner" placeholder={t('bio_placeholder')} />
-              <button onClick={handleUpdateBio} className="w-full py-4.5 bg-brand-accent text-white rounded-2xl font-medium uppercase tracking-widest text-xs shadow-brand active:scale-95 transition-all">{t('save_profile')}</button>
+              <textarea 
+                value={myBio} 
+                onChange={(e) => setMyBio(e.target.value)} 
+                className="w-full h-32 bg-surface rounded-2xl p-6 text-brand-text text-[15px] focus:ring-2 focus:ring-brand-accent/20 outline-none transition-all resize-none shadow-sm border border-brand-border/40 font-medium" 
+                placeholder={t('bio_placeholder')} 
+              />
+              <div className="flex justify-end">
+                <button onClick={handleUpdateBio} className="px-10 py-4 bg-brand-accent text-white rounded-xl font-bold uppercase tracking-widest text-[10px] shadow-brand active:scale-95 transition-all">{t('save_profile')}</button>
+              </div>
             </div>
           </motion.div>
         )}
       </AnimatePresence>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-8">
         {workspaces.map(ws => (
-          <motion.div layout key={ws.id} className="bg-surface rounded-[36px] border border-brand-border shadow-brand-md overflow-hidden hover:shadow-brand-lg transition-all border-brand-border/60 flex flex-col group">
-            <div className="p-8 border-b border-brand-border/50 bg-gradient-to-br from-surface2/40 to-transparent flex flex-col gap-6 sm:flex-row sm:items-center sm:justify-between">
-              <div className="space-y-1.5 min-w-0">
-                <h3 className="font-medium text-xl text-brand-text tracking-tight truncate">{ws.name}</h3>
-                <div className="flex items-center gap-2">
-                  <div className="w-1.5 h-1.5 rounded-full bg-brand-accent" />
-                  <span className="text-[10px] text-brand-muted/60 uppercase tracking-widest font-medium">{ws.members.length} {t('members')}</span>
+          <motion.div layout key={ws.id} className="bg-surface rounded-[40px] border border-brand-border shadow-brand-md overflow-hidden hover:shadow-brand-lg transition-all border-brand-border/60 flex flex-col group relative">
+            <div className="p-8 border-b border-brand-border/50 bg-gradient-to-br from-brand-accent/[0.03] to-transparent">
+              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-6">
+                <div className="space-y-2 min-w-0">
+                  <div className="flex items-center gap-3">
+                    <div className="w-2.5 h-2.5 rounded-full bg-brand-accent animate-pulse" />
+                    <h3 className="font-semibold text-2xl text-brand-text tracking-tight truncate uppercase">{ws.name}</h3>
+                  </div>
+                  <div className="flex items-center gap-4 ml-5">
+                    <span className="text-[10px] text-brand-muted/60 uppercase tracking-[0.2em] font-bold flex items-center gap-1.5">
+                      <Users size={12} /> {ws.members.length} {t('members')}
+                    </span>
+                    <span className="text-[10px] text-brand-muted/60 uppercase tracking-[0.2em] font-bold flex items-center gap-1.5">
+                      <Layout size={12} /> {ws.boards?.length || 0} {t('boards')}
+                    </span>
+                  </div>
                 </div>
-              </div>
-              <div className="flex flex-wrap items-center gap-2.5">
-                <button onClick={() => setShowChatModal({ workspaceId: ws.id })} className="w-10 h-10 rounded-xl bg-brand-accent/5 text-brand-accent border border-brand-accent/10 flex items-center justify-center hover:bg-brand-accent/10 transition-all shadow-sm"><MessageSquare size={18} /></button>
-                <button onClick={() => setShowLabelModal(ws.id)} className="w-10 h-10 rounded-xl bg-brand-accent/5 text-brand-accent border border-brand-accent/10 flex items-center justify-center hover:bg-brand-accent/10 transition-all shadow-sm"><Tag size={18} /></button>
-                <button onClick={() => handleCopyInvite(ws.inviteCode!)} className="w-10 h-10 rounded-xl bg-brand-accent/5 text-brand-accent border border-brand-accent/10 flex items-center justify-center hover:bg-brand-accent/10 transition-all shadow-sm"><Link size={18} /></button>
-                {ws.members.length === 1 && <button onClick={() => handleDeleteTeam(ws.id)} className="w-10 h-10 rounded-xl bg-brand-danger/5 text-brand-danger border border-brand-danger/10 flex items-center justify-center hover:bg-brand-danger/10 transition-all shadow-sm"><Trash2 size={18} /></button>}
-                <button onClick={() => setShowAddMemberModal(ws.id)} className="h-10 px-5 bg-brand-accent text-white rounded-xl font-medium text-[10px] uppercase tracking-widest shadow-brand active:scale-95 transition-all flex items-center gap-2.5"><UserPlus size={14} strokeWidth={3} /> {t('add')}</button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button onClick={() => setShowChatModal({ workspaceId: ws.id })} className="w-11 h-11 rounded-[14px] bg-surface border border-brand-border/60 text-brand-muted hover:text-brand-accent hover:border-brand-accent/40 flex items-center justify-center transition-all shadow-sm active:scale-90" title={t('team_chat')}><MessageSquare size={18} /></button>
+                  <button onClick={() => setShowLabelModal(ws.id)} className="w-11 h-11 rounded-[14px] bg-surface border border-brand-border/60 text-brand-muted hover:text-brand-accent hover:border-brand-accent/40 flex items-center justify-center transition-all shadow-sm active:scale-90" title={t('labels')}><Tag size={18} /></button>
+                  <button onClick={() => handleCopyInvite(ws.inviteCode!)} className="w-11 h-11 rounded-[14px] bg-surface border border-brand-border/60 text-brand-muted hover:text-brand-accent hover:border-brand-accent/40 flex items-center justify-center transition-all shadow-sm active:scale-90" title={t('copy_invite')}><Link size={18} /></button>
+                  {ws.members.length === 1 && <button onClick={() => handleDeleteTeam(ws.id)} className="w-11 h-11 rounded-[14px] bg-brand-danger/5 text-brand-danger border border-brand-danger/10 flex items-center justify-center hover:bg-brand-danger/10 transition-all shadow-sm active:scale-90" title={t('delete')}><Trash2 size={18} /></button>}
+                </div>
               </div>
             </div>
 
-            <div className="px-8 py-6 bg-surface2/20 border-b border-brand-border/40 space-y-6">
-              {ws.boards?.map(board => (
-                <div key={board.id} className="space-y-5">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2.5">
-                      <div className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: board.color }} />
-                      <h4 className="text-[9px] font-medium uppercase tracking-[0.2em] text-brand-muted/60">{t('board_color')}</h4>
+            <div className="px-8 py-8 bg-surface2/10 border-b border-brand-border/40">
+              <div className="flex items-center gap-2 mb-6">
+                <Layout size={14} className="text-brand-accent" />
+                <h4 className="text-[10px] font-bold uppercase tracking-[0.2em] text-brand-muted/80">{t('active_boards')}</h4>
+              </div>
+              <div className="space-y-4">
+                {ws.boards?.map(board => (
+                  <div key={board.id} className="p-5 bg-surface rounded-[24px] border border-brand-border/60 shadow-sm space-y-5">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-3">
+                        <div className="w-3 h-3 rounded-full shadow-brand-sm" style={{ backgroundColor: board.color }} />
+                        <span className="text-sm font-semibold text-brand-text uppercase tracking-tight">{board.name}</span>
+                      </div>
+                      <div className="relative">
+                        <button onClick={() => setShowColorPicker(showColorPicker === board.id ? null : board.id)} className="flex items-center gap-2.5 px-3.5 py-2 bg-surface2/40 border border-brand-border/60 rounded-xl hover:border-brand-accent/40 transition-all active:scale-95">
+                          <div className="w-3.5 h-3.5 rounded-full shadow-inner ring-2 ring-white/10" style={{ backgroundColor: board.color || '#2563EB' }} />
+                          <ChevronDown size={12} className={cn("text-brand-muted/60 transition-transform", showColorPicker === board.id && "rotate-180 text-brand-accent")} />
+                        </button>
+                        <AnimatePresence>{showColorPicker === board.id && (<><div className="fixed inset-0 z-[150]" onClick={() => setShowColorPicker(null)} /><motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.95 }} className="absolute right-0 top-full mt-3 p-4 bg-surface border border-brand-border/60 rounded-[24px] shadow-brand-2xl z-[160] w-[240px] backdrop-blur-xl border border-brand-border/30"><div className="grid grid-cols-4 gap-2.5">{['#2563EB', '#16A34A', '#DC2626', '#D97706', '#7C3AED', '#DB2777', '#0891B2', '#65A30D', '#EA580C', '#9333EA', '#0D9488', '#475569'].map(c => (<button key={c} onClick={() => { handleUpdateBoardColor(board.id, c); setShowColorPicker(null); }} className={cn("w-10 h-10 rounded-[12px] border-2 transition-all hover:scale-110 shadow-sm", (board.color || '').toLowerCase() === c.toLowerCase() ? "border-brand-text ring-4 ring-brand-text/10" : "border-transparent")} style={{ backgroundColor: c }} />))}</div></motion.div></>)}</AnimatePresence>
+                      </div>
                     </div>
-                    <div className="relative">
-                      <button data-board-id={board.id} onClick={() => setShowColorPicker(showColorPicker === board.id ? null : board.id)} className="flex items-center gap-3 px-4 py-2 bg-surface border border-brand-border/60 rounded-xl hover:border-brand-accent/40 shadow-sm transition-all active:scale-95">
-                        <div className="w-4 h-4 rounded-full shadow-inner ring-2 ring-white/10" style={{ backgroundColor: board.color || '#2563EB' }} />
-                        <ChevronDown size={14} className={cn("text-brand-muted/60 transition-transform duration-300", showColorPicker === board.id && "rotate-180 text-brand-accent")} />
+                    <div className="flex gap-2.5">
+                      <button 
+                        onClick={() => onBoardSwitch?.(board.id, ws.id)}
+                        className={cn(
+                          "flex-[2.5] h-11 rounded-xl text-[9px] font-bold uppercase tracking-widest flex items-center justify-center gap-2 transition-all shadow-sm active:scale-95 border",
+                          board.id === localStorage.getItem('boardId')
+                            ? "bg-brand-accent text-white border-transparent shadow-brand"
+                            : "bg-surface border-brand-border/60 text-brand-muted hover:border-brand-accent/30"
+                        )}
+                      >
+                        <Layout size={14} /> {board.id === localStorage.getItem('boardId') ? t('active') : t('switch')}
                       </button>
-                      <AnimatePresence>{showColorPicker === board.id && (<><div className="fixed inset-0 z-[150]" onClick={() => setShowColorPicker(null)} /><motion.div initial={{ opacity: 0, y: 10, scale: 0.95 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 10, scale: 0.95 }} className="absolute right-0 top-full mt-3 p-4 bg-surface border border-brand-border/60 rounded-[24px] shadow-brand-2xl z-[160] w-[240px] border border-brand-border/30 backdrop-blur-xl"><div className="grid grid-cols-4 gap-2.5">{['#2563EB', '#16A34A', '#DC2626', '#D97706', '#7C3AED', '#DB2777', '#0891B2', '#65A30D', '#EA580C', '#9333EA', '#0D9488', '#475569'].map(c => (<button key={c} onClick={() => { handleUpdateBoardColor(board.id, c); setShowColorPicker(null); }} className={cn("w-10 h-10 rounded-[12px] border-2 transition-all hover:scale-110 active:scale-90 shadow-sm", (board.color || '').toLowerCase() === c.toLowerCase() ? "border-brand-text ring-4 ring-brand-text/10" : "border-transparent")} style={{ backgroundColor: c }} />))}</div></motion.div></>)}</AnimatePresence>
+                      <button onClick={() => { setShowTrashModal(board.id); fetchTrash(board.id); }} className="flex-1 h-11 bg-surface border border-brand-border/60 rounded-xl text-[9px] font-bold uppercase tracking-widest text-brand-muted/80 flex items-center justify-center transition-all hover:bg-brand-danger/5 hover:text-brand-danger hover:border-brand-danger/30 shadow-sm active:scale-95" title={t('trash')}><Trash size={14} /></button>
+                      <button onClick={() => { setShowArchiveModal(board.id); fetchArchive(board.id); }} className="flex-1 h-11 bg-surface border border-brand-border/60 rounded-xl text-[9px] font-bold uppercase tracking-widest text-brand-muted/80 flex items-center justify-center transition-all hover:bg-brand-accent/5 hover:text-brand-accent hover:border-brand-accent/30 shadow-sm active:scale-95" title={t('archive')}><Archive size={14} /></button>
                     </div>
                   </div>
-                  <div className="flex gap-3">
-                    <button 
-                      onClick={() => onBoardSwitch?.(board.id, ws.id)}
-                      className={cn(
-                        "flex-[2] py-3 rounded-xl text-[9px] font-medium uppercase tracking-[0.2em] flex items-center justify-center gap-2.5 transition-all shadow-sm active:scale-95",
-                        board.id === localStorage.getItem('boardId')
-                          ? "bg-brand-accent text-white border-transparent"
-                          : "bg-surface border border-brand-border/60 text-brand-muted hover:border-brand-accent/30"
-                      )}
-                    >
-                      <Layout size={12} /> {board.id === localStorage.getItem('boardId') ? t('active') : t('switch')}
-                    </button>
-                    <button onClick={() => { setShowTrashModal(board.id); fetchTrash(board.id); }} className="flex-1 py-3 bg-surface border border-brand-border/60 rounded-xl text-[9px] font-medium uppercase tracking-[0.2em] text-brand-muted/80 flex items-center justify-center gap-2.5 transition-all hover:bg-brand-danger/[0.03] hover:text-brand-danger hover:border-brand-danger/30 shadow-sm active:scale-95"><Trash size={12} /> {t('trash')}</button>
-                    <button onClick={() => { setShowArchiveModal(board.id); fetchArchive(board.id); }} className="flex-1 py-3 bg-surface border border-brand-border/60 rounded-xl text-[9px] font-medium uppercase tracking-[0.2em] text-brand-muted/80 flex items-center justify-center gap-2.5 transition-all hover:bg-brand-accent/[0.03] hover:text-brand-accent hover:border-brand-accent/30 shadow-sm active:scale-95"><Archive size={12} /> {t('archive')}</button>
-                  </div>
-                </div>
-              ))}
+                ))}
+              </div>
             </div>
 
-            <div className="flex-1 divide-y divide-brand-border/30">
-              {ws.members.map(m => (
-                <div key={m.userId} className="p-6 flex items-center justify-between group/member hover:bg-brand-accent/[0.01] transition-colors">
-                  <div onClick={() => fetchUserInfo(m.userId)} className="flex items-center gap-4 cursor-pointer flex-1">
-                    <div className="w-12 h-12 rounded-[18px] bg-brand-accent/5 border border-brand-accent/10 flex items-center justify-center text-brand-accent font-medium shadow-sm group-hover/member:scale-110 transition-transform">{(m.user.firstName || m.user.username || '?').charAt(0).toUpperCase()}</div>
-                    <div className="space-y-0.5">
-                      <p className="font-normal text-sm text-brand-text tracking-tight">{m.user.firstName || m.user.username || m.userId}</p>
-                      <div className="flex items-center gap-2"><Shield size={10} className={cn(m.role === 'Owner' ? "text-brand-warning" : "text-brand-muted/40")} /><span className="text-[9px] text-brand-muted/60 uppercase tracking-widest font-medium">{t(`role_${m.role.toLowerCase()}`)}</span></div>
+            <div className="flex-1">
+              <div className="px-8 py-6 border-b border-brand-border/30 bg-surface2/5 flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Users size={14} className="text-brand-accent" />
+                  <h4 className="text-[10px] font-bold uppercase tracking-[0.2em] text-brand-muted/80">{t('team_members')}</h4>
+                </div>
+                <button onClick={() => setShowAddMemberModal(ws.id)} className="h-9 px-4 bg-brand-accent text-white rounded-xl font-bold text-[9px] uppercase tracking-widest shadow-brand active:scale-95 transition-all flex items-center gap-2"><Plus size={14} strokeWidth={3} /> {t('add')}</button>
+              </div>
+              <div className="divide-y divide-brand-border/20 max-h-[320px] overflow-y-auto custom-scrollbar">
+                {ws.members.map(m => (
+                  <div key={m.userId} className="px-8 py-5 flex items-center justify-between group/member hover:bg-brand-accent/[0.02] transition-colors">
+                    <div onClick={() => fetchUserInfo(m.userId)} className="flex items-center gap-4 cursor-pointer flex-1 min-w-0">
+                      <div className="w-11 h-11 rounded-[16px] bg-brand-accent/5 border border-brand-accent/10 flex items-center justify-center text-brand-accent font-bold text-xs shadow-sm group-hover/member:scale-105 transition-transform shrink-0">{(m.user.firstName || m.user.username || '?').charAt(0).toUpperCase()}</div>
+                      <div className="space-y-0.5 min-w-0">
+                        <p className="font-semibold text-sm text-brand-text tracking-tight truncate">{m.user.firstName || m.user.username || m.userId}</p>
+                        <div className="flex items-center gap-2">
+                          <Shield size={10} className={cn(m.role === 'Owner' ? "text-brand-warning" : "text-brand-muted/40")} />
+                          <span className="text-[9px] text-brand-muted/60 uppercase tracking-widest font-bold">{t(`role_${m.role.toLowerCase()}`)}</span>
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 opacity-0 group-hover/member:opacity-100 transition-all translate-x-2 group-hover:translate-x-0 shrink-0 ml-4">
+                      <button onClick={() => setShowChatModal({ targetUserId: m.userId })} className="w-9 h-9 rounded-xl bg-surface border border-brand-border/60 text-brand-muted/60 hover:text-brand-accent hover:border-brand-accent/40 transition-all flex items-center justify-center shadow-sm active:scale-90"><MessageSquare size={16} /></button>
+                      {m.role !== 'Owner' && <button onClick={() => handleRemoveMember(ws.id, m.userId)} className="w-9 h-9 rounded-xl bg-surface border border-brand-border/60 text-brand-muted/60 hover:text-brand-danger hover:border-brand-danger/40 transition-all flex items-center justify-center shadow-sm active:scale-90"><Trash2 size={16} /></button>}
                     </div>
                   </div>
-                  <div className="flex items-center gap-2 opacity-0 group-hover/member:opacity-100 transition-all translate-x-2 group-hover/member:translate-x-0">
-                    <button onClick={() => setShowChatModal({ targetUserId: m.userId })} className="w-9 h-9 rounded-xl bg-surface2 border border-brand-border/50 text-brand-muted/60 hover:text-brand-accent hover:bg-brand-accent/5 transition-all flex items-center justify-center"><MessageSquare size={16} /></button>
-                    {m.role !== 'Owner' && <button onClick={() => handleRemoveMember(ws.id, m.userId)} className="w-9 h-9 rounded-xl bg-surface2 border border-brand-border/50 text-brand-muted/60 hover:text-brand-danger hover:bg-brand-danger/5 transition-all flex items-center justify-center"><Trash2 size={16} /></button>}
-                  </div>
-                </div>
-              ))}
+                ))}
+              </div>
             </div>
           </motion.div>
         ))}

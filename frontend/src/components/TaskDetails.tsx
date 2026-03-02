@@ -748,7 +748,10 @@ const TaskDetails = ({ task, onClose, onUpdate, onDelete, breakpoint, columns, m
         )}
       </div>
 
-      <div className="px-6 py-6 sm:px-10 sm:py-8 border-t border-brand-border/50 bg-surface shadow-[0_-8px_30px_rgba(0,0,0,0.02)] backdrop-blur-md shrink-0 pb-[env(safe-area-inset-bottom,20px)]">
+      <div className={cn(
+        "px-6 py-6 sm:px-10 sm:py-8 border-t border-brand-border/50 bg-surface shadow-[0_-8px_30px_rgba(0,0,0,0.02)] backdrop-blur-md shrink-0",
+        isMobile ? "pb-[calc(env(safe-area-inset-bottom,20px)+24px)]" : "pb-8"
+      )}>
         <button 
           onClick={handleDone} disabled={saving}
           className="w-full py-4.5 bg-brand-accent text-white rounded-[20px] font-medium uppercase tracking-[0.2em] shadow-brand-xl active:scale-[0.98] transition-all flex items-center justify-center gap-3 disabled:opacity-70 text-sm"

@@ -193,24 +193,30 @@ const AnalyticsView = ({ tasks, columns, members }: Props) => {
             </div>
             <div className="px-3 py-1 bg-surface2/50 rounded-lg border border-brand-border/50"><span className="text-[10px] font-medium text-brand-muted uppercase tracking-widest">{members.length} {t('members')}</span></div>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
             {workload.map((w) => (
               <motion.div 
                 key={w.id}
                 layout
-                className="p-5 bg-surface2/30 border border-brand-border/50 rounded-[24px] flex items-center justify-between hover:bg-brand-accent/[0.02] hover:border-brand-accent/30 transition-all group"
+                className="p-4 bg-surface2/30 border border-brand-border/50 rounded-[22px] flex items-center gap-4 hover:border-brand-accent/30 transition-all group shadow-sm"
               >
-                <div className="flex items-center gap-4 min-w-0">
-                  <div className="w-10 h-10 rounded-[14px] bg-brand-accent/10 border border-brand-accent/20 flex items-center justify-center text-brand-accent font-medium text-xs shrink-0 shadow-sm group-hover:scale-110 transition-transform">
-                    {w.name.charAt(0).toUpperCase()}
-                  </div>
-                  <span className="text-[13px] font-medium text-brand-text truncate">{w.name}</span>
+                <div className="w-11 h-11 rounded-[16px] bg-brand-accent/10 border border-brand-accent/20 flex items-center justify-center text-brand-accent font-semibold text-xs shrink-0 shadow-sm group-hover:scale-105 transition-transform">
+                  {w.name.charAt(0).toUpperCase()}
                 </div>
-                <div className="flex items-center gap-2">
-                  <div className="w-1 h-1 rounded-full bg-brand-accent/40" />
-                  <span className="bg-surface border border-brand-border/60 px-3 py-1.5 rounded-xl text-[11px] font-medium text-brand-accent shadow-sm">
-                    {w.count}
-                  </span>
+                <div className="flex-1 min-w-0">
+                  <p className="text-[13px] font-semibold text-brand-text truncate leading-tight mb-1">{w.name}</p>
+                  <div className="flex items-center gap-2">
+                    <div className="flex-1 h-1.5 bg-surface rounded-full overflow-hidden border border-brand-border/30">
+                      <motion.div 
+                        initial={{ width: 0 }}
+                        animate={{ width: stats.totalTasks > 0 ? `${(w.count / stats.totalTasks) * 100}%` : 0 }}
+                        className="h-full bg-brand-accent rounded-full"
+                      />
+                    </div>
+                    <span className="text-[10px] font-bold text-brand-accent whitespace-nowrap min-w-[20px] text-right">
+                      {w.count}
+                    </span>
+                  </div>
                 </div>
               </motion.div>
             ))}
