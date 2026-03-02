@@ -65,6 +65,8 @@ const TaskDetails = ({ task, onClose, onUpdate, onDelete, breakpoint, columns, m
 
   const isMobile = breakpoint !== 'wide';
   const [draftColumnId, setDraftColumnId] = useState(task.columnId);
+  const [draftTitle, setDraftTitle] = useState(task.title);
+  const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [draftPriority, setDraftPriority] = useState(task.priority);
   const [draftDescription, setDraftDescription] = useState(task.description || '');
   const [draftDueAt, setDraftDueAt] = useState(task.dueAt ? new Date(task.dueAt).toISOString().split('T')[0] : '');
@@ -270,6 +272,8 @@ const TaskDetails = ({ task, onClose, onUpdate, onDelete, breakpoint, columns, m
 
   useEffect(() => {
     setDraftColumnId(task.columnId);
+    setDraftTitle(task.title);
+    setIsEditingTitle(false);
     setDraftPriority(task.priority);
     setDraftDescription(task.description || '');
     setDraftDueAt(task.dueAt ? new Date(task.dueAt).toISOString().split('T')[0] : '');
@@ -281,6 +285,7 @@ const TaskDetails = ({ task, onClose, onUpdate, onDelete, breakpoint, columns, m
   const handleDone = async () => {
     const updates: Record<string, unknown> = {};
     if (draftColumnId !== task.columnId) updates.columnId = draftColumnId;
+    if (draftTitle !== task.title && draftTitle.trim()) updates.title = draftTitle;
     if (draftPriority !== task.priority) updates.priority = draftPriority;
     if (draftDescription !== (task.description || '')) updates.description = draftDescription;
     if (draftDueAt !== (task.dueAt ? new Date(task.dueAt).toISOString().split('T')[0] : '')) {
@@ -382,9 +387,22 @@ const TaskDetails = ({ task, onClose, onUpdate, onDelete, breakpoint, columns, m
               </button>
             </div>
           </div>
-          <h2 className="text-2xl sm:text-3xl font-medium leading-tight text-brand-text tracking-tight uppercase">
-            {task.title}
-          </h2>
+          {isEditingTitle ? (
+            <textarea
+              autoFocus
+              value={draftTitle}
+              onChange={(e) => setDraftTitle(e.target.value)}
+              onBlur={() => setIsEditingTitle(false)}
+              className="w-full bg-surface2/40 border-2 border-brand-accent/30 rounded-2xl p-4 text-2xl font-medium leading-tight text-brand-text outline-none resize-none min-h-[100px] uppercase tracking-tight"
+            />
+          ) : (
+            <h2 
+              onClick={() => setIsEditingTitle(true)}
+              className="text-2xl sm:text-3xl font-medium leading-tight text-brand-text tracking-tight uppercase cursor-pointer hover:text-brand-accent transition-colors"
+            >
+              {draftTitle}
+            </h2>
+          )}
 
           <div className="flex gap-6 mt-10 border-b border-brand-border/20">
             {[

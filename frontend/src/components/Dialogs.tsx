@@ -133,12 +133,22 @@ export const DialogContainer = () => {
             </div>
 
             {config.type === 'prompt' && (
-              <input
+              <textarea
                 autoFocus
+                rows={3}
                 value={inputValue}
                 onChange={(e) => setInputValue(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && handleConfirm()}
-                className="w-full bg-surface2 border-2 border-brand-border/50 rounded-2xl px-6 py-4 text-brand-text font-normal outline-none focus:border-brand-accent/40 shadow-inner transition-all"
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    if (e.shiftKey || e.ctrlKey) {
+                      // Allow newline
+                    } else {
+                      e.preventDefault();
+                      handleConfirm();
+                    }
+                  }
+                }}
+                className="w-full bg-surface2 border-2 border-brand-border/50 rounded-2xl px-6 py-4 text-brand-text font-normal outline-none focus:border-brand-accent/40 shadow-inner transition-all resize-none"
               />
             )}
 
