@@ -30,19 +30,19 @@ declare global {
 
 import { API_BASE_URL } from './shared/config/api';
 
-const Toast = memo(({ toast }: { toast: any }) => {
+const Toast = memo(({ toast, breakpoint }: { toast: any, breakpoint: string }) => {
   return (
     <AnimatePresence mode="wait">
       {toast && (
         <motion.div 
-          initial={{ opacity: 0, y: -10 }} 
-          animate={{ opacity: 1, y: 0 }} 
+          initial={toast.type === 'welcome' ? { opacity: 0, y: -10, x: breakpoint === 'wide' ? 0 : '-50%' } : { opacity: 0, y: 10, x: '-50%' }} 
+          animate={{ opacity: 1, y: 0, x: breakpoint === 'wide' && toast.type === 'welcome' ? 0 : '-50%' }} 
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.15 }}
+          transition={{ duration: 0.2 }}
           className={cn(
             "fixed z-[200] px-8 py-4 rounded-[22px] shadow-brand-xl flex items-center gap-4 border backdrop-blur-xl min-w-[300px] justify-center", 
             toast.type === 'welcome' 
-              ? "top-6 left-1/2 -translate-x-1/2 bg-brand-success/20 border-brand-success/30 text-brand-success font-medium" : 
+              ? (breakpoint === 'wide' ? "top-10 right-10 left-auto translate-x-0" : "top-6 left-1/2 -translate-x-1/2") + " bg-brand-success/20 border-brand-success/30 text-brand-success font-medium" : 
             toast.type === 'success' ? "bottom-24 left-1/2 -translate-x-1/2 bg-brand-success/90 border-brand-success/20 text-white font-medium" : 
             "bottom-24 left-1/2 -translate-x-1/2 bg-brand-danger/90 border-brand-danger/20 text-white font-medium"
           )}
@@ -595,7 +595,7 @@ function App() {
           )}
         </AnimatePresence>
         <AnimatePresence>{selectedTask && <TaskDetails task={selectedTask} columns={columns} members={members} labels={labels} breakpoint={breakpoint} onClose={handleCloseTaskDetails} onUpdate={handleUpdateTask} onDelete={handleDeleteTask} />}</AnimatePresence>
-        <Toast toast={toast} />
+        <Toast toast={toast} breakpoint={breakpoint} />
         <DialogContainer />
       </div>
     </div>
