@@ -485,7 +485,7 @@ const TeamManagement = ({ token, user, onBoardColorChange, onBoardSwitch }: { to
                         </div>
                       </div>
                     </div>
-                    <div className="flex items-center gap-2 opacity-0 group-hover/member:opacity-100 transition-all translate-x-2 group-hover:translate-x-0 shrink-0 ml-4">
+                    <div className="flex items-center gap-2 opacity-100 sm:opacity-0 sm:group-hover/member:opacity-100 transition-all sm:translate-x-2 sm:group-hover:translate-x-0 shrink-0 ml-2 sm:ml-4">
                       <button onClick={() => setShowChatModal({ targetUserId: m.userId })} className="w-9 h-9 rounded-xl bg-surface border border-brand-border/60 text-brand-muted/60 hover:text-brand-accent hover:border-brand-accent/40 transition-all flex items-center justify-center shadow-sm active:scale-90"><MessageSquare size={16} /></button>
                       {m.role !== 'Owner' && <button onClick={() => handleRemoveMember(ws.id, m.userId)} className="w-9 h-9 rounded-xl bg-surface border border-brand-border/60 text-brand-muted/60 hover:text-brand-danger hover:border-brand-danger/40 transition-all flex items-center justify-center shadow-sm active:scale-90"><Trash2 size={16} /></button>}
                     </div>

@@ -119,6 +119,7 @@
     "unpipe": "^1.0.0",
     "uuid": "^13.0.0",
     "vary": "^1.1.2",
+    "web-push": "^3.6.7",
     "webidl-conversions": "^3.0.1",
     "whatwg-url": "^5.0.0",
     "wrappy": "^1.0.2",

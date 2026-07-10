@@ -114,7 +114,19 @@ export class TaskController {
           createdAt: true,
           updatedAt: true,
           assigneeUserId: true,
+          authorUserId: true,
+          source: true,
+          transcript: true,
+          reminderAt: true,
+          notifyState: true,
           assignee: {
+            select: {
+              id: true,
+              username: true,
+              firstName: true
+            }
+          },
+          author: {
             select: {
               id: true,
               username: true,
@@ -185,11 +197,7 @@ export class TaskController {
   static async deleteTask(req: Request, res: Response) {
     try {
       const id = req.params.id as string;
-      // Soft delete by default
-      await (prisma.task as any).update({
-        where: { id },
-        data: { isDeleted: true, deletedAt: new Date() }
-      });
+      await TaskService.deleteTask(id);
       res.status(204).send();
     } catch (error) {
       console.error('Failed to delete task:', error);

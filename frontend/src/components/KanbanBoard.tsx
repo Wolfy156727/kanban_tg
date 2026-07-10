@@ -231,19 +231,19 @@ const SortableColumn = ({
     >
       {/* Nav Arrows - Mobile Only */}
       {breakpoint !== 'wide' && idx > 0 && (
-        <button onClick={() => scrollToIndex(idx - 1)} className="absolute left-2 top-1/2 -translate-y-1/2 w-12 h-12 flex items-center justify-center rounded-2xl bg-surface/80 backdrop-blur-xl border border-brand-border/40 shadow-brand-lg hover:bg-brand-accent hover:text-white transition-all z-20 group/btn active:scale-90">
+        <button onClick={() => scrollToIndex(idx - 1)} className="absolute left-2 top-24 w-12 h-12 flex items-center justify-center rounded-2xl bg-surface/80 backdrop-blur-xl border border-brand-border/40 shadow-brand-lg hover:bg-brand-accent hover:text-white transition-all z-[15] group/btn active:scale-90">
           <ChevronLeft size={28} className="text-brand-text group-hover/btn:text-white" />
         </button>
       )}
       {breakpoint !== 'wide' && idx < columnsCount - 1 && (
-        <button onClick={() => scrollToIndex(idx + 1)} className="absolute right-2 top-1/2 -translate-y-1/2 w-12 h-12 flex items-center justify-center rounded-2xl bg-surface/80 backdrop-blur-xl border border-brand-border/40 shadow-brand-lg hover:bg-brand-accent hover:text-white transition-all z-20 group/btn active:scale-90">
+        <button onClick={() => scrollToIndex(idx + 1)} className="absolute right-2 top-24 w-12 h-12 flex items-center justify-center rounded-2xl bg-surface/80 backdrop-blur-xl border border-brand-border/40 shadow-brand-lg hover:bg-brand-accent hover:text-white transition-all z-[15] group/btn active:scale-90">
           <ChevronRight size={28} className="text-brand-text group-hover/btn:text-white" />
         </button>
       )}
       
       {/* Dots */}
       {breakpoint !== 'wide' && (
-        <div className="absolute bottom-6 left-1/2 -translate-x-1/2 flex gap-2 z-20 bg-surface/40 backdrop-blur-md px-3 py-2 rounded-full border border-brand-border/20 shadow-sm">
+        <div className="absolute bottom-24 left-1/2 -translate-x-1/2 flex gap-2 z-[15] bg-surface/40 backdrop-blur-md px-3 py-2 rounded-full border border-brand-border/20 shadow-sm">
           {Array.from({ length: columnsCount }).map((_, i) => (
             <div key={i} onClick={() => scrollToIndex(i)} className={cn("w-2 h-2 rounded-full transition-all duration-500 cursor-pointer shadow-sm", i === idx ? "bg-brand-accent w-6" : "bg-brand-muted/30 hover:bg-brand-muted/50")} />
           ))}
@@ -587,7 +587,7 @@ const KanbanBoard = memo(({
           initial={{ y: 100, x: '-50%' }}
           animate={{ y: 0, x: '-50%' }}
           exit={{ y: 100, x: '-50%' }}
-          className="fixed bottom-28 left-1/2 z-50 bg-brand-text text-white px-6 py-4 rounded-[24px] shadow-brand-2xl flex items-center gap-6 min-w-[320px] justify-between border border-white/10 backdrop-blur-md"
+          className="fixed bottom-28 left-1/2 z-50 bg-brand-text text-white px-5 sm:px-6 py-4 rounded-[24px] shadow-brand-2xl flex items-center gap-3 sm:gap-6 w-[calc(100vw-2rem)] max-w-md justify-between border border-white/10 backdrop-blur-md"
         >
           <div className="flex items-center gap-4">
             <button onClick={() => { setIsBulkMode(false); setSelectedTaskIds([]); }} className="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center hover:bg-white/20 transition-all"><X size={20} /></button>

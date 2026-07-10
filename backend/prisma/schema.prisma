@@ -133,6 +133,12 @@ model Task {
   deletedAt      DateTime?
   isArchived     Boolean       @default(false)
   recurrence     Json?         // { type: 'daily' | 'weekly' | 'monthly', interval: number, nextRun: DateTime }
+  // --- Voice / Telegram bot task creation ---
+  source         String?       // origin of the task: 'telegram_voice', 'telegram', 'web'
+  transcript     String?       @db.Text // raw recognized text of the voice message
+  reminderAt     DateTime?     // explicit reminder time requested by the user
+  notifyState    Json?         // { createdNotified, reminderSent, overdueNotified, doneNotified }
+  agentMeta      Json?         // structured result returned by the Mistral agent
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
   workspace   Workspace @relation(fields: [workspaceId], references: [id])
@@ -309,4 +315,17 @@ model Attachment {
   task        Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
 
   @@map("attachments")
+}
+
+model PushSubscription {
+  id        String   @id @default(uuid())
+  userId    BigInt   // Telegram user id
+  endpoint  String   @unique @db.Text
+  p256dh    String
+  auth      String
+  userAgent String?
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@map("push_subscriptions")
 }

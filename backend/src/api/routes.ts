@@ -3,6 +3,7 @@ import { TaskController } from './TaskController';
 import { AuthController } from './AuthController';
 import { WorkspaceController } from './WorkspaceController';
 import { BoardController } from './BoardController';
+import { PushController } from './PushController';
 import { authMiddleware } from './middleware';
 import { upload } from './multer';
 
@@ -14,6 +15,14 @@ router.get('/health', (req, res) => res.json({ status: 'ok', version: '1.0.2' })
 
 // Protected routes
 router.use(authMiddleware);
+
+// Standalone (PWA) session bootstrap
+router.get('/auth/me', AuthController.me);
+
+// Web push notifications
+router.get('/push/vapid-public-key', PushController.getVapidKey);
+router.post('/push/subscribe', PushController.subscribe);
+router.post('/push/unsubscribe', PushController.unsubscribe);
 
 router.get('/tasks', TaskController.getTasks);
 router.post('/tasks', TaskController.createTask);

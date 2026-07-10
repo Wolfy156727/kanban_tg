@@ -1,0 +1,43 @@
+import { memo } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import { CheckCircle2, ShieldAlert } from 'lucide-react';
+import { clsx, type ClassValue } from 'clsx';
+import { twMerge } from 'tailwind-merge';
+
+function cn(...inputs: ClassValue[]) {
+  return twMerge(clsx(inputs));
+}
+
+interface ToastProps {
+  toast: { message: string, type: 'success' | 'error' | 'welcome' } | null;
+  breakpoint: string;
+}
+
+export const Toast = memo(({ toast, breakpoint }: ToastProps) => {
+  return (
+    <AnimatePresence mode="wait">
+      {toast && (
+        <motion.div 
+          initial={toast.type === 'welcome' ? { opacity: 0, y: -10, x: breakpoint === 'wide' ? 0 : '-50%' } : { opacity: 0, y: 10, x: '-50%' }} 
+          animate={{ opacity: 1, y: 0, x: breakpoint === 'wide' && toast.type === 'welcome' ? 0 : '-50%' }} 
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.2 }}
+          className={cn(
+            "fixed z-[200] px-6 sm:px-8 py-4 rounded-[22px] shadow-brand-xl flex items-center gap-4 border backdrop-blur-xl min-w-0 max-w-[calc(100vw-2rem)] justify-center", 
+            toast.type === 'welcome' 
+              ? (breakpoint === 'wide' ? "top-10 right-10 left-auto translate-x-0" : "top-6 left-1/2 -translate-x-1/2") + " bg-brand-success/20 border-brand-success/30 text-brand-success font-medium" : 
+            toast.type === 'success' ? "bottom-24 left-1/2 -translate-x-1/2 bg-brand-success/90 border-brand-success/20 text-white font-medium" : 
+            "bottom-24 left-1/2 -translate-x-1/2 bg-brand-danger/90 border-brand-danger/20 text-white font-medium"
+          )}
+        >
+          {toast.type === 'welcome' ? <CheckCircle2 size={20} /> : (toast.type === 'success' ? <CheckCircle2 size={22} /> : <ShieldAlert size={22} />)}
+          <span className={cn("text-sm uppercase tracking-widest leading-none", toast.type === 'welcome' ? "font-medium normal-case tracking-tight" : "font-medium")}>
+            {toast.message}
+          </span>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+});
+
+Toast.displayName = 'Toast';

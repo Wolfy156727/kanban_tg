@@ -34,7 +34,7 @@ export class AuthService {
     return null;
   }
 
-  static generateToken(user: any): string {
+  static generateToken(user: any, expiresIn: string = '24h'): string {
     const secret = process.env.JWT_SECRET;
     if (!secret) {
       throw new Error('JWT_SECRET is not set in environment variables');
@@ -42,7 +42,7 @@ export class AuthService {
     return jwt.sign(
       { id: user.id, username: user.username },
       secret,
-      { expiresIn: '24h' }
+      { expiresIn } as jwt.SignOptions
     );
   }
 

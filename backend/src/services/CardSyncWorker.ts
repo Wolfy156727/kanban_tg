@@ -1,6 +1,6 @@
 import prisma from '../utils/prisma';
 import { Telegraf } from 'telegraf';
-import { renderTaskCardText, getTaskCardButtons } from '../utils/renderTaskCard';
+import { renderTaskCardText, getTaskCardButtons, getVoiceTaskCardButtons } from '../utils/renderTaskCard';
 
 export class CardSyncWorker {
   private bot: Telegraf;
@@ -57,7 +57,9 @@ export class CardSyncWorker {
           // 1. Sync existing task cards in chats
           if (['task.created', 'task.updated', 'task.deleted', 'task.status_changed', 'task.assigned', 'task.unassigned'].includes(event.type)) {
             const text = renderTaskCardText(task as any);
-            const buttons = getTaskCardButtons(task.id, task.version);
+            const buttons = task.source === 'telegram_voice'
+              ? getVoiceTaskCardButtons(task.id, task.version)
+              : getTaskCardButtons(task.id, task.version);
 
             for (const msg of task.messages) {
               if (msg.state === 'active') {

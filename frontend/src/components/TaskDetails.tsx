@@ -5,7 +5,7 @@ import { showCustomConfirm } from './Dialogs';
 import { 
   X, User, CheckCircle2, Trash2, Calendar, AlertCircle, Type, List, 
   Loader2, MessageSquare, Send, CheckSquare, Trash, Plus, Tag, 
-  Paperclip, ExternalLink, RefreshCw, ChevronDown, Hash
+  Paperclip, ExternalLink, RefreshCw, ChevronDown, Hash, Mic, Bell
 } from 'lucide-react';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
@@ -25,6 +25,21 @@ interface Task {
   assignee?: {
     firstName?: string;
     username?: string;
+  };
+  author?: {
+    id?: string;
+    firstName?: string;
+    username?: string;
+  };
+  authorUserId?: string;
+  source?: string;
+  transcript?: string;
+  reminderAt?: string;
+  notifyState?: {
+    createdNotified?: boolean;
+    reminderSent?: boolean;
+    overdueNotified?: boolean;
+    doneNotified?: boolean;
   };
   labels?: {
     label: {
@@ -353,7 +368,7 @@ const TaskDetails = ({ task, onClose, onUpdate, onDelete, breakpoint, columns, m
     <div 
       className={cn(
         "bg-surface flex flex-col relative overflow-hidden",
-        isMobile ? "rounded-t-[40px] h-[94vh] w-full" : "rounded-[32px] w-[520px] h-full max-h-[850px] shadow-brand-2xl border border-brand-border/30"
+        isMobile ? "rounded-t-[40px] h-[94dvh] w-full" : "rounded-[32px] w-[520px] max-w-[calc(100vw-2rem)] h-full max-h-[850px] shadow-brand-2xl border border-brand-border/30"
       )}
       onClick={(e) => e.stopPropagation()}
     >
@@ -430,6 +445,40 @@ const TaskDetails = ({ task, onClose, onUpdate, onDelete, breakpoint, columns, m
 
         {activeTab === 'details' ? (
           <div className="px-6 pb-12 sm:px-10 space-y-12">
+            {/* Voice / Telegram source */}
+            {task.source === 'telegram_voice' && (
+              <section className="animate-in fade-in slide-in-from-bottom-4 duration-500">
+                <div className="rounded-[28px] border border-brand-accent/20 bg-brand-accent/[0.04] p-6 space-y-4">
+                  <div className="flex items-center gap-2.5">
+                    <Mic size={14} className="text-brand-accent" />
+                    <span className="text-[10px] font-medium uppercase tracking-[0.2em] text-brand-accent">
+                      Telegram-бот · голосовое сообщение
+                    </span>
+                  </div>
+                  {task.transcript && (
+                    <div>
+                      <div className="text-[9px] uppercase tracking-[0.2em] text-brand-muted/70 mb-1.5">Расшифровка</div>
+                      <p className="text-sm text-brand-text/90 italic leading-relaxed">«{task.transcript}»</p>
+                    </div>
+                  )}
+                  <div className="flex flex-wrap gap-x-6 gap-y-2 text-xs text-brand-muted">
+                    {task.author && (
+                      <span>Автор: {task.author.firstName || (task.author.username ? '@' + task.author.username : '—')}</span>
+                    )}
+                    {task.authorUserId && <span>TG ID: {task.authorUserId}</span>}
+                    {task.reminderAt && (
+                      <span className="inline-flex items-center gap-1">
+                        <Bell size={12} /> {new Date(task.reminderAt).toLocaleString('ru-RU')}
+                      </span>
+                    )}
+                    {task.notifyState?.createdNotified && (
+                      <span className="text-emerald-500">Уведомление отправлено</span>
+                    )}
+                  </div>
+                </div>
+              </section>
+            )}
+
             {/* Status Section */}
             <section className="animate-in fade-in slide-in-from-bottom-4 duration-500">
               <div className="flex items-center gap-2.5 mb-5">
@@ -444,7 +493,7 @@ const TaskDetails = ({ task, onClose, onUpdate, onDelete, breakpoint, columns, m
                       key={col.id}
                       onClick={() => handleStatusChange(col.id)}
                       className={cn(
-                        "px-6 py-3.5 rounded-2xl border-2 font-normal text-xs transition-all flex items-center gap-2.5 shadow-brand-sm",
+                        "px-4 sm:px-6 py-3 sm:py-3.5 rounded-2xl border-2 font-normal text-xs transition-all flex items-center gap-2.5 shadow-brand-sm",
                         isActive 
                           ? "bg-brand-accent border-transparent text-white ring-4 ring-brand-accent/10" 
                           : "bg-surface border-brand-border/50 text-brand-muted hover:border-brand-accent/30 hover:bg-surface2"
@@ -464,7 +513,7 @@ const TaskDetails = ({ task, onClose, onUpdate, onDelete, breakpoint, columns, m
                 <AlertCircle size={14} className="text-brand-accent" />
                 <label className="text-[10px] font-medium uppercase tracking-[0.2em] text-brand-muted/80">{t('priority_level')}</label>
               </div>
-              <div className="flex gap-3.5">
+              <div className="flex gap-2 sm:gap-3.5">
                 {[1, 2, 3, 4].map(p => (
                   <PriorityButton key={p} p={p} current={draftPriority} />
                 ))}
@@ -622,9 +671,9 @@ const TaskDetails = ({ task, onClose, onUpdate, onDelete, breakpoint, columns, m
                       <p className="text-[13px] font-normal text-brand-text truncate">{att.name}</p>
                       <p className="text-[9px] text-brand-muted/60 uppercase tracking-widest font-medium mt-1.5">{att.fileSize ? `${(att.fileSize / 1024).toFixed(1)} KB` : ''}</p>
                     </div>
-                    <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-all translate-x-2 group-hover:translate-x-0">
-                      <a href={`${BASE_URL}${att.url}`} target="_blank" rel="noopener noreferrer" className="w-9 h-9 rounded-xl bg-surface2 flex items-center justify-center text-brand-muted hover:text-brand-accent transition-all"><ExternalLink size={16} /></a>
-                      <button onClick={() => handleDeleteAttachment(att.id)} className="w-9 h-9 rounded-xl bg-surface2 flex items-center justify-center text-brand-muted hover:text-brand-danger transition-all"><Trash2 size={16} /></button>
+                    <div className="flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-all sm:translate-x-2 sm:group-hover:translate-x-0">
+                      <a href={`${BASE_URL}${att.url}`} target="_blank" rel="noopener noreferrer" className="w-10 h-10 rounded-xl bg-surface2 flex items-center justify-center text-brand-muted hover:text-brand-accent transition-all"><ExternalLink size={16} /></a>
+                      <button onClick={() => handleDeleteAttachment(att.id)} className="w-10 h-10 rounded-xl bg-surface2 flex items-center justify-center text-brand-muted hover:text-brand-danger transition-all"><Trash2 size={16} /></button>
                     </div>
                   </div>
                 ))}

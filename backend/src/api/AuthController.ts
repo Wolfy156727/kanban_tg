@@ -41,4 +41,25 @@ export class AuthController {
       boardId: board?.id
     });
   }
+
+  // Bootstrap for a standalone (PWA / browser) session authenticated via a
+  // magic-link JWT — mirrors login() but uses the verified token instead of initData.
+  static async me(req: Request, res: Response) {
+    const userId = (req as any).user?.id;
+    if (!userId) return res.status(401).json({ error: 'unauthorized' });
+
+    const user = await prisma.user.findUnique({ where: { id: BigInt(userId) } });
+    if (!user) return res.status(404).json({ error: 'User not found' });
+
+    const { workspace, board } = await WorkspaceService.getOrCreatePersonalWorkspace(
+      user.id,
+      user.firstName || undefined
+    );
+
+    res.json({
+      user: { id: user.id.toString(), username: user.username, firstName: user.firstName },
+      workspaceId: workspace.id,
+      boardId: board?.id,
+    });
+  }
 }
