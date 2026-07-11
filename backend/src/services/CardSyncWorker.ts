@@ -4,12 +4,25 @@ import { renderTaskCardText, getTaskCardButtons, getVoiceTaskCardButtons } from 
 
 export class CardSyncWorker {
   private bot: Telegraf;
+  private running = false;
 
   constructor(bot: Telegraf) {
     this.bot = bot;
   }
 
   async processEvents() {
+    // A slow Telegram send can outlive the 5s interval; without this guard the
+    // next tick re-reads the same unprocessed events and sends duplicates.
+    if (this.running) return;
+    this.running = true;
+    try {
+      await this.processEventsInner();
+    } finally {
+      this.running = false;
+    }
+  }
+
+  private async processEventsInner() {
     const events = await prisma.domainEvent.findMany({
       where: { processedAt: null },
       orderBy: { createdAt: 'asc' },
@@ -20,6 +33,14 @@ export class CardSyncWorker {
 
     for (const event of events) {
       try {
+        // Claim the event atomically BEFORE sending anything, so a concurrent
+        // worker (second process / overlapping tick) can never send it twice.
+        const claimed = await prisma.domainEvent.updateMany({
+          where: { id: event.id, processedAt: null },
+          data: { processedAt: new Date() }
+        });
+        if (claimed.count === 0) continue;
+
         const { taskId } = event.payload as { taskId: string };
         
         let task = taskCache.get(taskId);
@@ -131,11 +152,6 @@ export class CardSyncWorker {
             await notify([assigneeUserId, authorUserId], `🗑️ Задача *${task.title}* была удалена`);
           }
         }
-
-        await prisma.domainEvent.update({
-          where: { id: event.id },
-          data: { processedAt: new Date() }
-        });
       } catch (error) {
         console.error(`Failed to process event ${event.id}:`, error);
       }

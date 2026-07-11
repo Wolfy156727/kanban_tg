@@ -297,6 +297,25 @@ export function useAppLogic() {
 
   useEffect(() => { initApp(); }, []);
 
+  // Keep the board in sync with changes made outside the app (voice tasks,
+  // bot actions): refetch on focus/visibility and poll every 30s while visible.
+  useEffect(() => {
+    if (!boardId || !token) return;
+    const refresh = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (searchQuery) return; // don't clobber active search results
+      fetchBoardData(boardId, token);
+    };
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('focus', refresh);
+    const interval = setInterval(refresh, 30000);
+    return () => {
+      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('focus', refresh);
+      clearInterval(interval);
+    };
+  }, [boardId, token, searchQuery, fetchBoardData]);
+
   return {
     user, workspaceId, boardId, token, loading, error, activeTab, setActiveTab,
     selectedTask, setSelectedTask, columns, setColumns, boardColor, setBoardColor,

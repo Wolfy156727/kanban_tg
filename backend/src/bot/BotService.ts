@@ -522,7 +522,7 @@ export class BotService {
       const taskId = ctx.match[1];
       await prisma.reminder.deleteMany({ where: { taskId, state: 'pending' } });
       await prisma.taskMessage.deleteMany({ where: { taskId } }); // stop card sync from touching it
-      await TaskService.deleteTask(taskId);
+      await TaskService.deleteTask(taskId, BigInt(ctx.from.id));
       await ctx.editMessageText('❌ Задача отменена').catch(() => {});
       await ctx.answerCbQuery('Отменено');
     });

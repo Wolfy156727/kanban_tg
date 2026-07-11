@@ -230,7 +230,8 @@ export class TaskController {
     try {
       const id = req.params.id as string;
       if (!(await requireTaskAccess(req, res, id))) return;
-      await TaskService.deleteTask(id);
+      const currentUserId = (req as any).user?.id;
+      await TaskService.deleteTask(id, currentUserId ? BigInt(currentUserId) : undefined);
       res.status(204).send();
     } catch (error) {
       console.error('Failed to delete task:', error);

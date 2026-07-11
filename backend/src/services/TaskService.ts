@@ -184,12 +184,15 @@ export class TaskService {
     return task;
   }
 
-  static async deleteTask(taskId: string) {
+  static async deleteTask(taskId: string, actorUserId?: bigint) {
     const task = await prisma.task.findUnique({ where: { id: taskId } });
     if (!task) return null;
 
     await prisma.task.update({ where: { id: taskId }, data: { isDeleted: true, deletedAt: new Date() } });
-    await AuditService.emitEvent(task.workspaceId, 'task.deleted', { taskId: task.id });
+    await AuditService.emitEvent(task.workspaceId, 'task.deleted', {
+      taskId: task.id,
+      actorUserId: actorUserId?.toString(),
+    });
     return task;
   }
 }
