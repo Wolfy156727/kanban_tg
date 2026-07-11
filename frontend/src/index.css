@@ -1,8 +1,10 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap');
+/* Self-hosted Inter (all subsets incl. cyrillic via unicode-range) —
+   no runtime dependency on Google Fonts. */
+@import '@fontsource-variable/inter/index.css';
 @import "tailwindcss";
 
 @theme {
-  --font-sans: "Inter", sans-serif;
+  --font-sans: "Inter Variable", "Inter", system-ui, sans-serif;
   
   --color-bg: var(--bg);
   --color-surface: var(--surface);
