@@ -26,6 +26,7 @@ export const UpdateTaskSchema = z.object({
   columnId: z.string().uuid().optional(),
   assigneeUserId: z.union([z.bigint(), z.string().transform(v => BigInt(v))]).nullable().optional(),
   dueAt: z.union([z.date(), z.string().transform(v => new Date(v))]).nullable().optional(),
+  reminderAt: z.union([z.date(), z.string().transform(v => new Date(v))]).nullable().optional(),
   priority: z.number().min(1).max(4).optional(),
   description: z.string().optional(),
   isArchived: z.boolean().optional(),

@@ -95,6 +95,24 @@ export const AgentResultSchema = z.object({
 
 export type AgentResult = z.infer<typeof AgentResultSchema>;
 
+// ---- Structured task-update result (reply-to-card editing) -------------------
+
+export const AgentUpdateSchema = z.object({
+  understood: z.boolean(),
+  reason: z.string().nullish(),
+  task_title: z.string().nullish(),
+  task_description: z.string().nullish(),
+  due_datetime: z.string().nullish(),
+  clear_due: z.boolean().nullish(),
+  reminder_datetime: z.string().nullish(),
+  clear_reminder: z.boolean().nullish(),
+  priority: z.string().nullish(),
+  add_comment: z.string().nullish(),
+  mark_done: z.boolean().nullish(),
+});
+
+export type AgentUpdateResult = z.infer<typeof AgentUpdateSchema>;
+
 // ---- The system prompt (verbatim from the requirement, §20) ------------------
 
 function buildSystemPrompt(): string {
@@ -270,5 +288,96 @@ export class MistralService {
     }
 
     return AgentResultSchema.parse(parsed);
+  }
+
+  /**
+   * Interpret a free-form correction ("перенеси на завтра на 15:00", "приоритет
+   * срочный", "добавь: позвонить сначала Ивану") against an existing task.
+   * Returns only the fields that should change.
+   */
+  static async analyzeTaskUpdate(input: {
+    instruction: string;
+    task: {
+      title: string;
+      description?: string | null;
+      due_datetime?: string | null;
+      reminder_datetime?: string | null;
+      priority: number;
+      status?: string | null;
+    };
+    currentDatetime: string;
+  }): Promise<AgentUpdateResult> {
+    const system = `Ты — агент, который применяет голосовые/текстовые правки пользователя к существующей задаче на канбан-доске.
+
+Тебе даны: текущие поля задачи, текст правки от пользователя и текущая дата/время.
+
+Определи, какие поля нужно изменить, и верни СТРОГО JSON:
+{
+  "understood": boolean,            // false, если правка не относится к задаче или непонятна
+  "reason": string|null,            // почему не понял (если understood=false)
+  "task_title": string|null,        // новое название или null (не менять)
+  "task_description": string|null,  // новое описание целиком или null (не менять)
+  "due_datetime": "YYYY-MM-DD HH:MM"|null,      // новый дедлайн или null (не менять)
+  "clear_due": boolean,             // true = убрать дедлайн
+  "reminder_datetime": "YYYY-MM-DD HH:MM"|null, // новое напоминание или null (не менять)
+  "clear_reminder": boolean,        // true = убрать напоминание
+  "priority": "низкая"|"обычная"|"высокая"|"срочная"|null, // null = не менять
+  "add_comment": string|null,       // текст, который нужно добавить комментарием к задаче
+  "mark_done": boolean              // true = пользователь сообщил, что задача выполнена
+}
+
+Правила:
+- Относительные даты («завтра в 10», «через час», «в понедельник») преобразуй в конкретные, отталкиваясь от текущей даты/времени в часовом поясе пользователя.
+- Меняй только то, о чём явно попросили; остальные поля возвращай null/false.
+- Если пользователь дополняет задачу деталями (не меняя полей) — верни их в add_comment.
+- Не придумывай данных. Не добавляй пояснений вне JSON.`;
+
+    const user = `Текущая задача:
+${JSON.stringify(input.task, null, 2)}
+
+Правка пользователя:
+${input.instruction}
+
+Текущая дата и время:
+${input.currentDatetime}`;
+
+    const payload = JSON.stringify({
+      model: CHAT_MODEL,
+      temperature: 0.2,
+      response_format: { type: 'json_object' },
+      messages: [
+        { role: 'system', content: system },
+        { role: 'user', content: user },
+      ],
+    });
+
+    const resp = await fetchWithRetry(() =>
+      fetch(`${BASE_URL}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${getKey()}`,
+          'Content-Type': 'application/json',
+        },
+        body: payload,
+        signal: AbortSignal.timeout(25_000),
+      })
+    );
+
+    const raw = await resp.text();
+    if (!resp.ok) {
+      throw new Error(`Mistral update analysis failed (${resp.status}): ${raw.slice(0, 500)}`);
+    }
+    const envelope = JSON.parse(raw);
+    const content = envelope?.choices?.[0]?.message?.content;
+    if (!content) throw new Error('Mistral update analysis returned empty content');
+
+    let parsed: any;
+    try {
+      parsed = typeof content === 'string' ? JSON.parse(content) : content;
+    } catch {
+      const cleaned = String(content).replace(/^```(?:json)?/i, '').replace(/```$/i, '').trim();
+      parsed = JSON.parse(cleaned);
+    }
+    return AgentUpdateSchema.parse(parsed);
   }
 }

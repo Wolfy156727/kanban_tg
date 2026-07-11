@@ -2,8 +2,11 @@ import prisma from '../utils/prisma';
 import { Telegraf } from 'telegraf';
 import { renderReminderText, getVoiceTaskCardButtons, getTaskCardButtons } from '../utils/renderTaskCard';
 import { WebPushService } from './WebPushService';
+import { resolveUserTz, formatDateTimeInTz } from '../utils/tz';
 
 const MINI_APP_URL = process.env.MINI_APP_URL || '';
+const MAX_SEND_ATTEMPTS = 3;
+const RETRY_BACKOFF_MS = 2 * 60_000; // 2min, 4min, then give up
 
 export class ReminderWorker {
   private bot: Telegraf;
@@ -18,11 +21,8 @@ export class ReminderWorker {
       : getTaskCardButtons(task.id, task.version);
   }
 
-  private fmtLocal(date: Date): string {
-    return new Date(date).toLocaleString('ru-RU', {
-      day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit',
-      timeZone: process.env.BOT_TZ || 'Asia/Yekaterinburg',
-    });
+  private fmtLocal(date: Date, tz?: string | null): string {
+    return formatDateTimeInTz(date, resolveUserTz(tz));
   }
 
   /** Send a message but never hang forever — reject after `ms`. */
@@ -61,7 +61,8 @@ export class ReminderWorker {
           continue;
         }
 
-        const text = `🔔 Напоминание!\n\n${renderReminderText(task)}`;
+        const tz = (reminder.user as any)?.tz as string | null;
+        const text = `🔔 Напоминание!\n\n${renderReminderText(task, resolveUserTz(tz))}`;
 
         if (reminder.channel === 'dm') {
           await this.sendWithTimeout(reminder.userId.toString(), text, this.buttonsFor(task));
@@ -78,7 +79,7 @@ export class ReminderWorker {
         // Also deliver via Web Push (independent channel, e.g. installed PWA).
         await WebPushService.sendToUser(reminder.userId, {
           title: '🔔 Напоминание',
-          body: task.title + (task.dueAt ? `\nДедлайн: ${this.fmtLocal(task.dueAt)}` : ''),
+          body: task.title + (task.dueAt ? `\nДедлайн: ${this.fmtLocal(task.dueAt, tz)}` : ''),
           url: MINI_APP_URL,
           tag: `reminder-${task.id}`,
         });
@@ -87,7 +88,16 @@ export class ReminderWorker {
         await prisma.task.update({ where: { id: task.id }, data: { notifyState: { ...ns, reminderSent: true } } });
       } catch (error) {
         console.error(`Failed to send reminder ${reminder.id}:`, error);
-        await prisma.reminder.update({ where: { id: reminder.id }, data: { state: 'failed' } });
+        // Transient failures are retried with backoff before giving up.
+        const attempts = ((reminder as any).attempts || 0) + 1;
+        if (attempts >= MAX_SEND_ATTEMPTS) {
+          await prisma.reminder.update({ where: { id: reminder.id }, data: { state: 'failed', attempts } });
+        } else {
+          await prisma.reminder.update({
+            where: { id: reminder.id },
+            data: { attempts, fireAt: new Date(Date.now() + attempts * RETRY_BACKOFF_MS) },
+          });
+        }
       }
     }
   }
@@ -95,24 +105,34 @@ export class ReminderWorker {
   /** Notify the author once when a task passes its deadline without being done (§7.3). */
   async checkOverdue() {
     const now = new Date();
+    // overdueNotifiedAt filters in SQL: previously the query fetched the first
+    // 50 overdue tasks regardless of notification state, so once 50 already-
+    // notified tasks accumulated, new overdue tasks were never picked up.
     const overdue = await prisma.task.findMany({
       where: {
         dueAt: { lt: now },
+        overdueNotifiedAt: null,
         isDeleted: false,
         isArchived: false,
         authorUserId: { not: null },
         column: { isDone: false },
       },
       include: { author: true, assignee: true, column: true },
+      orderBy: { dueAt: 'asc' },
       take: 50,
     });
 
     for (const task of overdue as any[]) {
       const ns = (task.notifyState as any) || {};
-      if (ns.overdueNotified) continue;
+      if (ns.overdueNotified) {
+        // Legacy tasks notified before the overdueNotifiedAt column existed.
+        await prisma.task.update({ where: { id: task.id }, data: { overdueNotifiedAt: task.updatedAt } });
+        continue;
+      }
       try {
+        const tz = task.author?.tz as string | null;
         const text =
-          `⚠️ Задача просрочена!\n\n${renderReminderText(task)}`;
+          `⚠️ Задача просрочена!\n\n${renderReminderText(task, resolveUserTz(tz))}`;
         await this.sendWithTimeout(task.authorUserId.toString(), text, this.buttonsFor(task));
         await WebPushService.sendToUser(BigInt(task.authorUserId), {
           title: '⚠️ Задача просрочена',
@@ -122,7 +142,7 @@ export class ReminderWorker {
         });
         await prisma.task.update({
           where: { id: task.id },
-          data: { notifyState: { ...ns, overdueNotified: true } },
+          data: { overdueNotifiedAt: new Date(), notifyState: { ...ns, overdueNotified: true } },
         });
       } catch (error) {
         console.error(`Failed to send overdue notice for task ${task.id}:`, error);

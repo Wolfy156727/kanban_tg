@@ -35,12 +35,23 @@ export class BoardController {
   static async updateBoard(req: Request, res: Response) {
     try {
       const id = req.params.id as string;
-      const { name, color } = req.body;
+      const { name, color, voiceColumnId } = req.body;
 
       if (!(await requireBoardAccess(req, res, id))) return;
       const updateData: any = {};
       if (name !== undefined) updateData.name = name;
       if (color !== undefined) updateData.color = color;
+      if (voiceColumnId !== undefined) {
+        if (voiceColumnId === null) {
+          updateData.voiceColumnId = null;
+        } else {
+          const column = await (prisma.column as any).findUnique({ where: { id: voiceColumnId } });
+          if (!column || column.boardId !== id || column.isDeleted) {
+            return res.status(400).json({ error: 'voiceColumnId must be a column of this board' });
+          }
+          updateData.voiceColumnId = voiceColumnId;
+        }
+      }
 
       const board = await (prisma.board as any).update({
         where: { id },

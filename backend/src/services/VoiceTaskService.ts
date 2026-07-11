@@ -3,8 +3,7 @@ import { TaskService } from './TaskService';
 import { WorkspaceService } from './WorkspaceService';
 import { AuditService } from './AuditService';
 import type { AgentResult } from './MistralService';
-
-const TZ_OFFSET = process.env.BOT_TZ_OFFSET || '+05:00'; // Asia/Yekaterinburg by default
+import { parseLocalDateTime, DEFAULT_TZ } from '../utils/tz';
 
 export interface BotUser {
   id: number | bigint;
@@ -25,15 +24,9 @@ export interface CreatedVoiceTask {
  * preserved in the description) but the task is owned by the author for now.
  */
 export class VoiceTaskService {
-  static parseLocalDateTime(value?: string | null): Date | null {
-    if (!value) return null;
-    let str = String(value).trim();
-    if (!/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}/.test(str)) return null;
-    str = str.replace(' ', 'T');
-    if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(str)) str += ':00';
-    if (!/([zZ]|[+-]\d{2}:?\d{2})$/.test(str)) str += TZ_OFFSET;
-    const d = new Date(str);
-    return isNaN(d.getTime()) ? null : d;
+  /** Agent's "YYYY-MM-DD HH:MM" interpreted in the author's timezone. */
+  static parseLocalDateTime(value?: string | null, tz: string = DEFAULT_TZ): Date | null {
+    return parseLocalDateTime(value, tz);
   }
 
   static mapPriority(priority?: string | null): number {
@@ -75,7 +68,8 @@ export class VoiceTaskService {
     agent: AgentResult,
     user: BotUser,
     chatId: number | bigint,
-    transcript: string
+    transcript: string,
+    tz: string = DEFAULT_TZ
   ): Promise<CreatedVoiceTask> {
     const userId = BigInt(user.id);
     const chatBig = BigInt(chatId);
@@ -91,9 +85,11 @@ export class VoiceTaskService {
       throw new Error('Board for chat is not configured');
     }
 
-    // Voice tasks go straight to the "In Progress" column (user preference).
+    // Voice tasks land in the board's configured column, falling back to the
+    // "In Progress" name heuristic (user preference).
     const columns = board.columns as { id: string; name: string; isDone: boolean }[];
     const inProgress =
+      (board.voiceColumnId && columns.find((c) => c.id === board.voiceColumnId)) ||
       columns.find((c) => !c.isDone && /в работе|in progress|работ|progress/i.test(c.name)) ||
       columns.find((c) => !c.isDone && c !== columns[0]) ||
       columns[0];
@@ -109,8 +105,8 @@ export class VoiceTaskService {
     const ownedByAuthor = true;
     const assigneeUserId = userId;
 
-    const dueAt = this.parseLocalDateTime(agent.due_datetime);
-    const reminderAt = this.parseLocalDateTime(agent.reminder_datetime);
+    const dueAt = this.parseLocalDateTime(agent.due_datetime, tz);
+    const reminderAt = this.parseLocalDateTime(agent.reminder_datetime, tz);
 
     const title = (agent.task_title || transcript.slice(0, 80) || 'Новая задача').slice(0, 500);
     const description = this.buildDescription(agent, ownedByAuthor);

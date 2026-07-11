@@ -15,6 +15,7 @@ model User {
   username     String?
   firstName    String?
   bio          String?           @db.Text
+  tz           String?           // IANA timezone (e.g. "Europe/Moscow") for date parsing & reminders
   lastSeenAt   DateTime?         @default(now())
   workspaces   WorkspaceMember[]
   comments     Comment[]
@@ -87,13 +88,14 @@ model WorkspaceChat {
 }
 
 model Board {
-  id          String   @id @default(uuid())
-  workspaceId String
-  name        String
-  color       String   @default("#2563EB")
-  scope       String   // global, chat
-  scopeChatId BigInt?
-  isArchived  Boolean  @default(false)
+  id            String   @id @default(uuid())
+  workspaceId   String
+  name          String
+  color         String   @default("#2563EB")
+  scope         String   // global, chat
+  scopeChatId   BigInt?
+  isArchived    Boolean  @default(false)
+  voiceColumnId String?  // column voice tasks land in; falls back to a name heuristic
   workspace   Workspace @relation(fields: [workspaceId], references: [id])
   columns     Column[]
   tasks       Task[]
@@ -138,6 +140,7 @@ model Task {
   transcript     String?       @db.Text // raw recognized text of the voice message
   reminderAt     DateTime?     // explicit reminder time requested by the user
   notifyState    Json?         // { createdNotified, reminderSent, overdueNotified, doneNotified }
+  overdueNotifiedAt DateTime?  // when the author was notified the task is overdue (SQL-filterable)
   agentMeta      Json?         // structured result returned by the Mistral agent
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
@@ -232,12 +235,13 @@ model TaskWatcher {
 }
 
 model Reminder {
-  id      String   @id @default(uuid())
-  taskId  String
-  userId  BigInt
-  fireAt  DateTime
-  channel String   // dm, chat
-  state   String   @default("pending") // pending, sent, failed
+  id       String   @id @default(uuid())
+  taskId   String
+  userId   BigInt
+  fireAt   DateTime
+  channel  String   // dm, chat
+  state    String   @default("pending") // pending, sent, failed
+  attempts Int      @default(0) // failed sends are retried with backoff before giving up
   task    Task     @relation(fields: [taskId], references: [id])
   user    User     @relation(fields: [userId], references: [id])
 
@@ -315,6 +319,28 @@ model Attachment {
   task        Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
 
   @@map("attachments")
+}
+
+// Bot dialog state that must survive process restarts (clarification drafts,
+// pending snooze/comment prompts). One row per Telegram user.
+model BotUserState {
+  userId             BigInt   @id
+  pendingTranscript  String?  @db.Text // transcript awaiting clarification
+  pendingAgent       Json?    // agent result for the "create as is" shortcut
+  awaitSnoozeTaskId  String?
+  awaitCommentTaskId String?
+  updatedAt          DateTime @updatedAt
+
+  @@map("bot_user_states")
+}
+
+// Telegram update dedup: the same update_id must never create two tasks.
+model ProcessedUpdate {
+  updateId  BigInt   @id
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@map("processed_updates")
 }
 
 model PushSubscription {

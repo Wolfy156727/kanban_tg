@@ -2,14 +2,16 @@ import { Context, Telegraf, Scenes, session, Markup } from 'telegraf';
 import { message } from 'telegraf/filters';
 import { TaskService } from '../services/TaskService';
 import { WorkspaceService } from '../services/WorkspaceService';
-import { MistralService, isMistralConfigured } from '../services/MistralService';
+import { MistralService, isMistralConfigured, AgentResultSchema, AgentResult } from '../services/MistralService';
 import { VoiceTaskService } from '../services/VoiceTaskService';
 import { BotAccessService } from '../services/BotAccessService';
+import { BotStateService } from '../services/BotStateService';
 import { AuditService } from '../services/AuditService';
 import { AuthService } from '../services/AuthService';
 import prisma from '../utils/prisma';
 import { renderTaskCardText, getTaskCardButtons, getVoiceTaskCardButtons } from '../utils/renderTaskCard';
 import { parseDurationToMs, humanizeMs } from '../utils/duration';
+import { resolveUserTz, resolveTzInput, parseLocalDateTime, nowStringInTz, todayRange, formatTimeInTz } from '../utils/tz';
 
 export interface BotContext extends Scenes.WizardContext {
   // session is automatically added by session()
@@ -35,6 +37,7 @@ export class BotService {
       await this.bot.telegram.setMyCommands([
         { command: 'start', description: 'Запустить бота' },
         { command: 'today', description: 'Задачи на сегодня' },
+        { command: 'tz', description: 'Мой часовой пояс' },
         { command: 'app', description: 'Установить приложение на телефон' },
         { command: 'myid', description: 'Показать мой Telegram ID' }
       ]);
@@ -60,6 +63,30 @@ export class BotService {
       console.log(`[BOT] Incoming update: ${ctx.updateType} from ${ctx.from?.id}`);
       return next();
     });
+
+    // Idempotency: Telegram redelivers updates after network errors/restarts;
+    // the same update_id must never be processed twice (e.g. duplicate tasks).
+    this.bot.use(async (ctx, next) => {
+      const updateId = (ctx.update as any)?.update_id;
+      if (typeof updateId === 'number') {
+        try {
+          await prisma.processedUpdate.create({ data: { updateId: BigInt(updateId) } });
+        } catch (err: any) {
+          if (err?.code === 'P2002') {
+            console.log(`[BOT] duplicate update ${updateId} skipped`);
+            return;
+          }
+          // On any other DB error fail open: a rare duplicate beats a dropped update.
+        }
+        if (updateId % 100 === 0) {
+          prisma.processedUpdate
+            .deleteMany({ where: { createdAt: { lt: new Date(Date.now() - 48 * 3600_000) } } })
+            .catch(() => {});
+        }
+      }
+      return next();
+    });
+
     this.bot.use(session());
     this.bot.catch(async (err: any, ctx: any) => {
       const desc: string = err?.description || err?.message || String(err);
@@ -256,14 +283,41 @@ export class BotService {
       }
     });
 
+    this.bot.command('tz', async (ctx) => {
+      try {
+        const arg = ctx.message.text.replace(/^\/tz(@\S+)?\s*/i, '').trim();
+        if (!arg) {
+          const tz = await this.userTz(ctx.from.id);
+          await ctx.reply(
+            `🕒 Ваш часовой пояс: ${tz}\n` +
+            `Сейчас у вас: ${formatTimeInTz(new Date(), tz)}\n\n` +
+            'Изменить: отправьте /tz и город или пояс, например:\n' +
+            '/tz Москва\n/tz Екатеринбург\n/tz Europe/Moscow\n/tz +3'
+          );
+          return;
+        }
+        const resolved = resolveTzInput(arg);
+        if (!resolved) {
+          await ctx.reply('Не понял часовой пояс. Примеры: «/tz Москва», «/tz Asia/Novosibirsk», «/tz +7».');
+          return;
+        }
+        await prisma.user.upsert({
+          where: { id: BigInt(ctx.from.id) },
+          create: { id: BigInt(ctx.from.id), username: ctx.from.username, firstName: ctx.from.first_name, tz: resolved },
+          update: { tz: resolved },
+        });
+        await ctx.reply(`✅ Часовой пояс сохранён: ${resolved}\nСейчас у вас: ${formatTimeInTz(new Date(), resolved)}`);
+      } catch (err) {
+        console.error('/tz error:', err);
+        await ctx.reply('Не удалось сохранить часовой пояс.');
+      }
+    });
+
     this.bot.command(['today', 'plan'], async (ctx) => {
       try {
         const userId = BigInt(ctx.from.id);
-        const tz = process.env.BOT_TZ || 'Asia/Yekaterinburg';
-        const offset = process.env.BOT_TZ_OFFSET || '+05:00';
-        const dateStr = new Date().toLocaleString('sv-SE', { timeZone: tz }).slice(0, 10);
-        const start = new Date(`${dateStr}T00:00:00${offset}`);
-        const end = new Date(`${dateStr}T23:59:59${offset}`);
+        const tz = await this.userTz(ctx.from.id);
+        const { start, end } = todayRange(tz);
 
         const tasks: any[] = await prisma.task.findMany({
           where: {
@@ -287,7 +341,7 @@ export class BotService {
         const timeOf = (t: any) => t.dueAt || t.reminderAt;
         tasks.sort((a, b) => new Date(timeOf(a)).getTime() - new Date(timeOf(b)).getTime());
 
-        const fmtTime = (d: any) => new Date(d).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', timeZone: tz });
+        const fmtTime = (d: any) => formatTimeInTz(d, tz);
         const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
         const lines = tasks.map((t) => `⏰ ${fmtTime(timeOf(t))} — <b>${esc(t.title)}</b>`);
 
@@ -394,11 +448,13 @@ export class BotService {
 
   // ---- Voice task pipeline --------------------------------------------------
 
-  private currentDatetimeString(): string {
-    const tz = process.env.BOT_TZ || 'Asia/Yekaterinburg';
-    // 'sv-SE' renders as "YYYY-MM-DD HH:MM:SS"
-    const s = new Date().toLocaleString('sv-SE', { timeZone: tz });
-    return `${s} (${tz})`;
+  /** IANA timezone of a user (User.tz) with the server default as fallback. */
+  private async userTz(userId: number | bigint): Promise<string> {
+    const user = await prisma.user.findUnique({
+      where: { id: BigInt(userId) },
+      select: { tz: true },
+    });
+    return resolveUserTz(user?.tz);
   }
 
   private setupVoiceHandlers() {
@@ -414,42 +470,73 @@ export class BotService {
     this.bot.on(message('voice'), onAudio);
     this.bot.on(message('audio'), onAudio);
 
-    // Plain text: used only to answer clarification questions / add clarifications.
+    // Plain text: card-reply edits, awaited inputs, clarification answers.
+    // State lives in the DB (BotUserState), so restarts don't lose dialogs.
     this.bot.on(message('text'), async (ctx: any, next) => {
-      const session = ctx.session || (ctx.session = {});
+      // Replying to a task card edits that task ("перенеси на завтра", …).
+      if (await this.tryHandleCardReply(ctx, ctx.message.text)) return;
+
+      const userId = BigInt(ctx.from.id);
+      const state = await BotStateService.get(userId);
+      if (!state) return next();
 
       // Custom snooze duration ("Отложить → Другое").
-      if (session.awaitSnoozeTaskId) {
-        const taskId = session.awaitSnoozeTaskId;
-        session.awaitSnoozeTaskId = undefined;
+      if (state.awaitSnoozeTaskId) {
+        await BotStateService.clear(userId);
         const ms = parseDurationToMs(ctx.message.text);
         if (!ms) {
           await ctx.reply('Не понял длительность. Попробуйте «20 минут», «2 часа» или «1 день».');
           return;
         }
-        const ok = await this.rescheduleReminder(taskId, ms, BigInt(ctx.from.id));
+        const ok = await this.rescheduleReminder(state.awaitSnoozeTaskId, ms, userId);
         await ctx.reply(ok ? `⏰ Отложено на ${humanizeMs(ms)}.` : 'Задача не найдена.');
         return;
       }
 
       // Adding a clarification comment to an existing task ("Уточнить" button).
-      if (session.awaitCommentTaskId) {
-        const taskId = session.awaitCommentTaskId;
-        session.awaitCommentTaskId = undefined;
-        await this.addClarificationComment(ctx, taskId, ctx.message.text);
+      if (state.awaitCommentTaskId) {
+        await BotStateService.clear(userId);
+        await this.addClarificationComment(ctx, state.awaitCommentTaskId, ctx.message.text);
         return;
       }
 
       // Answering a clarification question for a pending task draft.
-      if (session.pendingDraft?.transcript) {
-        const prev = session.pendingDraft.transcript;
-        session.pendingDraft = undefined;
-        const combined = `${prev}\nДополнение/уточнение от пользователя: ${ctx.message.text}`;
+      if (state.pendingTranscript) {
+        await BotStateService.clear(userId);
+        const combined = `${state.pendingTranscript}\nДополнение/уточнение от пользователя: ${ctx.message.text}`;
         await this.processTranscript(ctx, combined);
         return;
       }
 
       return next();
+    });
+
+    // "Создать как есть" on a clarification question: use the stored draft.
+    this.bot.action('a=dcr', async (ctx: any) => {
+      const userId = BigInt(ctx.from.id);
+      const state = await BotStateService.get(userId);
+      if (!state?.pendingAgent) {
+        await ctx.answerCbQuery('Черновик не найден — надиктуйте задачу заново.');
+        return;
+      }
+      await BotStateService.clear(userId);
+      let agent: AgentResult;
+      try {
+        agent = AgentResultSchema.parse(state.pendingAgent);
+      } catch {
+        await ctx.answerCbQuery('Черновик повреждён — надиктуйте задачу заново.');
+        return;
+      }
+      await ctx.answerCbQuery('Создаю…');
+      await ctx.editMessageReplyMarkup(undefined).catch(() => {});
+      await this.createTaskFromAgentAndReply(ctx, agent, state.pendingTranscript || agent.original_text || '');
+    });
+
+    // Cancel the pending draft.
+    this.bot.action('a=dcl', async (ctx: any) => {
+      await BotStateService.clear(BigInt(ctx.from.id));
+      await ctx.editMessageReplyMarkup(undefined).catch(() => {});
+      await ctx.answerCbQuery('Черновик отменён');
     });
 
     // Voice-card action buttons.
@@ -495,8 +582,7 @@ export class BotService {
     // Snooze custom -> ask the user to type/dictate the duration.
     this.bot.action(/a=snx;t=(.*)/, async (ctx: any) => {
       const taskId = ctx.match[1];
-      const session = ctx.session || (ctx.session = {});
-      session.awaitSnoozeTaskId = taskId;
+      await BotStateService.setAwaitSnooze(BigInt(ctx.from.id), taskId);
       await this.restoreVoiceButtons(ctx, taskId);
       await ctx.answerCbQuery();
       await ctx.reply('⏰ На сколько отложить? Напишите или надиктуйте, например: «20 минут», «через 2 часа», «два дня».');
@@ -511,8 +597,7 @@ export class BotService {
     // Clarify (Уточнить) -> expect a follow-up text comment.
     this.bot.action(/a=clr;t=(.*)/, async (ctx: any) => {
       const taskId = ctx.match[1];
-      const session = ctx.session || (ctx.session = {});
-      session.awaitCommentTaskId = taskId;
+      await BotStateService.setAwaitComment(BigInt(ctx.from.id), taskId);
       await ctx.answerCbQuery();
       await ctx.reply('💬 Напишите уточнение по задаче — я добавлю его в комментарии.');
     });
@@ -581,17 +666,19 @@ export class BotService {
 
     await ctx.reply(`🎙 Распознано: «${transcript}»`);
 
+    // Dictated reply to a task card -> edit that task.
+    if (await this.tryHandleCardReply(ctx, transcript)) return;
+
     // If we're awaiting a custom snooze duration, treat this voice as the duration.
-    const session = ctx.session || (ctx.session = {});
-    if (session.awaitSnoozeTaskId) {
-      const taskId = session.awaitSnoozeTaskId;
-      session.awaitSnoozeTaskId = undefined;
+    const state = await BotStateService.get(BigInt(userId));
+    if (state?.awaitSnoozeTaskId) {
+      await BotStateService.clear(BigInt(userId));
       const ms = parseDurationToMs(transcript);
       if (!ms) {
         await ctx.reply('Не понял длительность. Попробуйте «20 минут», «2 часа» или «1 день».');
         return;
       }
-      const ok = await this.rescheduleReminder(taskId, ms, BigInt(ctx.from.id));
+      const ok = await this.rescheduleReminder(state.awaitSnoozeTaskId, ms, BigInt(ctx.from.id));
       await ctx.reply(ok ? `⏰ Отложено на ${humanizeMs(ms)}.` : 'Задача не найдена.');
       return;
     }
@@ -602,13 +689,16 @@ export class BotService {
   private async processTranscript(ctx: any, transcript: string) {
     await ctx.sendChatAction('typing');
 
+    const userId = BigInt(ctx.from.id);
+    const tz = await this.userTz(userId);
+
     let agent;
     try {
       agent = await MistralService.analyzeTask({
         transcribedText: transcript,
         telegramUserId: String(ctx.from.id),
         userName: ctx.from.first_name || ctx.from.username || 'Пользователь',
-        currentDatetime: this.currentDatetimeString(),
+        currentDatetime: nowStringInTz(tz),
       });
     } catch (err) {
       console.error('[VOICE] analysis error:', err);
@@ -616,29 +706,40 @@ export class BotService {
       return;
     }
 
-    const session = ctx.session || (ctx.session = {});
-
     if (!agent.is_task) {
-      session.pendingDraft = undefined;
+      await BotStateService.clear(userId);
       await ctx.reply(`🤔 Не похоже на задачу.${agent.reason ? ' ' + agent.reason : ''}`);
       return;
     }
 
     const missing = agent.missing_fields || [];
     if (missing.length > 0 && agent.clarification_question) {
-      session.pendingDraft = { transcript };
+      // Keep the draft (with the parsed agent result) so the user can answer
+      // OR create the task as-is with one tap. Survives bot restarts.
+      await BotStateService.setPendingDraft(userId, transcript, agent);
       await ctx.reply(
         `📋 Я понял задачу: ${agent.task_title || '…'}\n\n` +
-        `❓ ${agent.clarification_question}`
+        `❓ ${agent.clarification_question}\n\n` +
+        'Ответьте сообщением — или создайте задачу без уточнений.',
+        Markup.inlineKeyboard([
+          [Markup.button.callback('✅ Создать как есть', 'a=dcr')],
+          [Markup.button.callback('❌ Отменить', 'a=dcl')],
+        ])
       );
       return;
     }
 
     // Enough data -> create the task.
-    session.pendingDraft = undefined;
+    await BotStateService.clear(userId);
+    await this.createTaskFromAgentAndReply(ctx, agent, transcript);
+  }
+
+  /** Create a task from an agent result and post the interactive card. */
+  private async createTaskFromAgentAndReply(ctx: any, agent: AgentResult, transcript: string) {
+    const tz = await this.userTz(ctx.from.id);
     let created;
     try {
-      created = await VoiceTaskService.createTaskFromAgent(agent, ctx.from, ctx.chat.id, transcript);
+      created = await VoiceTaskService.createTaskFromAgent(agent, ctx.from, ctx.chat.id, transcript, tz);
     } catch (err) {
       console.error('[VOICE] task creation error:', err);
       await ctx.reply('Не удалось создать задачу на доске. Сообщите администратору.');
@@ -646,7 +747,7 @@ export class BotService {
     }
 
     const task = created.task;
-    const card = await ctx.reply(renderTaskCardText(task), {
+    const card = await ctx.reply(renderTaskCardText(task, tz), {
       reply_markup: getVoiceTaskCardButtons(task.id, task.version),
     });
 
@@ -665,7 +766,134 @@ export class BotService {
       data: { notifyState: { createdNotified: true, reminderSent: false, overdueNotified: false, doneNotified: false } },
     });
 
-    await ctx.reply('🚀 Задача создана и добавлена на канбан-доску!');
+    await ctx.reply('🚀 Задача создана и добавлена на канбан-доску!\n💡 Ответьте на карточку, чтобы поправить задачу («перенеси на завтра», «приоритет срочный»…).');
+  }
+
+  /**
+   * If the message replies to a task card, treat it as an edit instruction for
+   * that task (works for both typed text and voice transcripts).
+   * Returns true when the reply was handled here.
+   */
+  private async tryHandleCardReply(ctx: any, instruction: string): Promise<boolean> {
+    const replyTo = ctx.message?.reply_to_message;
+    if (!replyTo?.message_id) return false;
+
+    const taskMsg = await prisma.taskMessage.findFirst({
+      where: { chatId: BigInt(ctx.chat.id), botMessageId: replyTo.message_id },
+      include: { task: { include: { assignee: true, author: true, column: true, board: { include: { columns: true } } } } },
+    });
+    const task: any = taskMsg?.task;
+    if (!task || task.isDeleted) return false;
+
+    const userId = BigInt(ctx.from.id);
+    const member = await prisma.workspaceMember.findUnique({
+      where: { workspaceId_userId: { workspaceId: task.workspaceId, userId } },
+    });
+    if (!member) {
+      await ctx.reply('У вас нет доступа к этой задаче.');
+      return true;
+    }
+
+    if (!isMistralConfigured()) {
+      await ctx.reply('AI-модуль не настроен (отсутствует MISTRAL_API_KEY).');
+      return true;
+    }
+
+    await ctx.sendChatAction('typing');
+    const tz = await this.userTz(userId);
+    const fmtAgent = (d: Date | null) =>
+      d ? new Date(d).toLocaleString('sv-SE', { timeZone: tz }).slice(0, 16) : null;
+
+    let upd;
+    try {
+      upd = await MistralService.analyzeTaskUpdate({
+        instruction,
+        task: {
+          title: task.title,
+          description: task.description,
+          due_datetime: fmtAgent(task.dueAt),
+          reminder_datetime: fmtAgent(task.reminderAt),
+          priority: task.priority,
+          status: task.column?.name,
+        },
+        currentDatetime: nowStringInTz(tz),
+      });
+    } catch (err) {
+      console.error('[VOICE] update analysis error:', err);
+      await ctx.reply('Не удалось разобрать правку. Попробуйте сформулировать иначе.');
+      return true;
+    }
+
+    if (!upd.understood) {
+      await ctx.reply(`🤔 Не понял правку.${upd.reason ? ' ' + upd.reason : ''}`);
+      return true;
+    }
+
+    const data: any = {};
+    const changes: string[] = [];
+
+    if (upd.task_title && upd.task_title !== task.title) {
+      data.title = upd.task_title.slice(0, 500);
+      changes.push(`название → «${data.title}»`);
+    }
+    if (upd.task_description != null && upd.task_description !== task.description) {
+      data.description = upd.task_description;
+      changes.push('описание обновлено');
+    }
+    if (upd.clear_due) {
+      data.dueAt = null;
+      changes.push('дедлайн снят');
+    } else if (upd.due_datetime) {
+      const d = parseLocalDateTime(upd.due_datetime, tz);
+      if (d) {
+        data.dueAt = d;
+        changes.push(`дедлайн → ${d.toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: tz })}`);
+      }
+    }
+    if (upd.clear_reminder) {
+      data.reminderAt = null;
+      changes.push('напоминание снято');
+    } else if (upd.reminder_datetime) {
+      const d = parseLocalDateTime(upd.reminder_datetime, tz);
+      if (d) {
+        data.reminderAt = d;
+        changes.push(`напоминание → ${d.toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: tz })}`);
+      }
+    }
+    if (upd.priority) {
+      const p = VoiceTaskService.mapPriority(upd.priority);
+      if (p !== task.priority) {
+        data.priority = p;
+        changes.push(`приоритет → P${p}`);
+      }
+    }
+    if (upd.mark_done) {
+      const doneColumn = task.board?.columns?.find((c: any) => c.isDone && !c.isDeleted);
+      if (doneColumn) {
+        data.columnId = doneColumn.id;
+        changes.push('задача выполнена ✅');
+      }
+    }
+
+    if (Object.keys(data).length > 0) {
+      await TaskService.updateTask(task.id, data, userId);
+    }
+    if (upd.add_comment) {
+      await prisma.comment.create({ data: { taskId: task.id, authorUserId: userId, body: upd.add_comment } });
+      await AuditService.log(task.workspaceId, userId, 'Task', task.id, 'commented', {
+        task_title: task.title,
+        comment_body: upd.add_comment.length > 50 ? upd.add_comment.slice(0, 47) + '…' : upd.add_comment,
+      });
+      changes.push('добавлен комментарий');
+    }
+
+    if (changes.length === 0) {
+      await ctx.reply('Изменений не потребовалось.');
+      return true;
+    }
+
+    await ctx.reply(`✏️ Задача «${task.title}» обновлена:\n— ${changes.join('\n— ')}`);
+    return true;
   }
 
   private async addClarificationComment(ctx: any, taskId: string, body: string) {

@@ -9,25 +9,25 @@ const priorityMap: Record<number, string> = {
   4: '⚪ P4',
 };
 
-function fmt(date?: Date | null): string {
+function fmt(date?: Date | null, tz?: string): string {
   if (!date) return '';
-  // Server runs in UTC; render in the user's timezone (default Yekaterinburg, GMT+5).
+  // Server runs in UTC; render in the recipient's timezone.
   return new Date(date).toLocaleString('ru-RU', {
     day: '2-digit',
     month: '2-digit',
     hour: '2-digit',
     minute: '2-digit',
-    timeZone: process.env.BOT_TZ || 'Asia/Yekaterinburg',
+    timeZone: tz || process.env.BOT_TZ || 'Asia/Yekaterinburg',
   });
 }
 
-export function renderTaskCardText(task: RenderableTask) {
+export function renderTaskCardText(task: RenderableTask, tz?: string) {
   const status = task.column?.name || 'Unknown';
   const priority = priorityMap[task.priority] || priorityMap[4];
   const assignee = task.assignee?.username
     ? `@${task.assignee.username}`
     : task.assignee?.firstName || '(нет)';
-  const deadline = task.dueAt ? fmt(task.dueAt) : 'без дедлайна';
+  const deadline = task.dueAt ? fmt(task.dueAt, tz) : 'без дедлайна';
 
   const lines = [
     `[${task.id.slice(0, 4)}] ${task.title}`,
@@ -37,7 +37,7 @@ export function renderTaskCardText(task: RenderableTask) {
   ];
 
   if (task.reminderAt) {
-    lines.push(`🔔 Напоминание: ${fmt(task.reminderAt)}`);
+    lines.push(`🔔 Напоминание: ${fmt(task.reminderAt, tz)}`);
   }
 
   if (task.description) {
@@ -65,9 +65,9 @@ function escapeHtml(s: string): string {
  * No id / assignee / source / transcript — used for reminder & overdue pushes.
  * Send with parse_mode: 'HTML'.
  */
-export function renderReminderText(task: RenderableTask): string {
+export function renderReminderText(task: RenderableTask, tz?: string): string {
   const lines: string[] = [`<b>${escapeHtml(task.title)}</b>`];
-  if (task.dueAt) lines.push(`🕒 Дедлайн: ${fmt(task.dueAt)}`);
+  if (task.dueAt) lines.push(`🕒 Дедлайн: ${fmt(task.dueAt, tz)}`);
   if (task.description) {
     const d = task.description.length > 200 ? task.description.slice(0, 197) + '…' : task.description;
     lines.push(`📝 ${escapeHtml(d)}`);

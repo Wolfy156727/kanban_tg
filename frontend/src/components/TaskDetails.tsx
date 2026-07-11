@@ -14,6 +14,14 @@ function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
+// ISO string -> value for <input type="datetime-local"> in the local timezone.
+function toLocalDateTimeInput(iso?: string): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 interface Task {
   id: string;
   title: string;
@@ -85,6 +93,7 @@ const TaskDetails = ({ task, onClose, onUpdate, onDelete, breakpoint, columns, m
   const [draftPriority, setDraftPriority] = useState(task.priority);
   const [draftDescription, setDraftDescription] = useState(task.description || '');
   const [draftDueAt, setDraftDueAt] = useState(task.dueAt ? new Date(task.dueAt).toISOString().split('T')[0] : '');
+  const [draftReminderAt, setDraftReminderAt] = useState(toLocalDateTimeInput(task.reminderAt));
   const [draftAssigneeId, setDraftAssigneeId] = useState(task.assigneeUserId || '');
   const [draftRecurrence, setDraftRecurrence] = useState<string>(task.recurrence?.type || 'none');
   const [taskLabels, setTaskLabels] = useState<string[]>(task.labels?.map(l => l.label.id) || []);
@@ -102,6 +111,7 @@ const TaskDetails = ({ task, onClose, onUpdate, onDelete, breakpoint, columns, m
   const [uploading, setUploading] = useState(false);
   
   const dateInputRef = useRef<any>(null);
+  const reminderInputRef = useRef<any>(null);
   const assigneeSelectRef = useRef<any>(null);
 
   useEffect(() => {
@@ -292,10 +302,11 @@ const TaskDetails = ({ task, onClose, onUpdate, onDelete, breakpoint, columns, m
     setDraftPriority(task.priority);
     setDraftDescription(task.description || '');
     setDraftDueAt(task.dueAt ? new Date(task.dueAt).toISOString().split('T')[0] : '');
+    setDraftReminderAt(toLocalDateTimeInput(task.reminderAt));
     setDraftAssigneeId(task.assigneeUserId || '');
     setDraftRecurrence(task.recurrence?.type || 'none');
     setTaskLabels(task.labels?.map(l => l.label.id) || []);
-  }, [task.id, task.columnId, task.priority, task.description, task.dueAt, task.assigneeUserId, task.labels, task.recurrence]);
+  }, [task.id, task.columnId, task.priority, task.description, task.dueAt, task.reminderAt, task.assigneeUserId, task.labels, task.recurrence]);
 
   const handleDone = async () => {
     const updates: Record<string, unknown> = {};
@@ -305,6 +316,9 @@ const TaskDetails = ({ task, onClose, onUpdate, onDelete, breakpoint, columns, m
     if (draftDescription !== (task.description || '')) updates.description = draftDescription;
     if (draftDueAt !== (task.dueAt ? new Date(task.dueAt).toISOString().split('T')[0] : '')) {
       updates.dueAt = draftDueAt ? new Date(draftDueAt).toISOString() : null;
+    }
+    if (draftReminderAt !== toLocalDateTimeInput(task.reminderAt)) {
+      updates.reminderAt = draftReminderAt ? new Date(draftReminderAt).toISOString() : null;
     }
     if (draftAssigneeId !== (task.assigneeUserId || '')) updates.assigneeUserId = draftAssigneeId || null;
     if (draftRecurrence !== (task.recurrence?.type || 'none')) {
@@ -603,6 +617,32 @@ const TaskDetails = ({ task, onClose, onUpdate, onDelete, breakpoint, columns, m
                       </span>
                     </div>
                     <ChevronDown size={16} className="text-brand-muted/40 group-hover:text-brand-accent" />
+                  </div>
+                </div>
+              </div>
+
+              {/* Reminder (explicit, e.g. dictated by voice) */}
+              <div className="bg-surface2/40 border border-brand-border/50 rounded-[28px] p-6 space-y-5 hover:border-brand-accent/20 transition-all shadow-brand-sm">
+                <div className="flex items-center gap-2.5">
+                  <Bell size={14} className="text-brand-accent" />
+                  <span className="text-[9px] font-medium uppercase tracking-[0.2em] text-brand-muted/80">{t('reminder', 'Напоминание')}</span>
+                </div>
+                <div className="relative w-full cursor-pointer group" onClick={() => (reminderInputRef.current as any)?.showPicker?.() || reminderInputRef.current?.focus()}>
+                  <input ref={reminderInputRef} type="datetime-local" value={draftReminderAt} onChange={e => setDraftReminderAt(e.target.value)} className="absolute inset-0 opacity-0 w-full h-full cursor-pointer z-10" />
+                  <div className="w-full bg-surface border border-brand-border/60 rounded-[20px] px-5 py-4 font-normal text-sm text-brand-text flex items-center justify-between transition-all group-hover:border-brand-accent/40 shadow-sm active:scale-[0.98]">
+                    <div className="flex items-center gap-3">
+                      <div className="w-8 h-8 rounded-full bg-brand-accent/10 border border-brand-accent/20 flex items-center justify-center text-brand-accent shadow-sm">
+                        <Bell size={14} />
+                      </div>
+                      <span className={cn(!draftReminderAt && "text-brand-muted/50")}>
+                        {draftReminderAt ? new Date(draftReminderAt).toLocaleString([], { month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : t('choose')}
+                      </span>
+                    </div>
+                    {draftReminderAt ? (
+                      <button onClick={(e) => { e.stopPropagation(); setDraftReminderAt(''); }} className="relative z-20 text-brand-muted/40 hover:text-brand-danger transition-colors"><X size={16} /></button>
+                    ) : (
+                      <ChevronDown size={16} className="text-brand-muted/40 group-hover:text-brand-accent" />
+                    )}
                   </div>
                 </div>
               </div>
