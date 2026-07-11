@@ -14,6 +14,7 @@ import TeamManagement from './components/TeamManagement';
 import InboxView from './components/InboxView';
 import AnalyticsView from './components/AnalyticsView';
 import ArchiveView from './components/ArchiveView';
+import VoiceTaskButton from './components/VoiceTaskButton';
 import LanguageSwitcher from './components/LanguageSwitcher';
 import { DialogContainer, showCustomPrompt } from './components/Dialogs';
 import { LoadingScreen } from './components/LoadingScreen';
@@ -55,7 +56,9 @@ function App() {
 
   const handleCreateBtnClick = useCallback(async () => {
     if (activeTab === 'kanban') {
-      (window as any)._triggerCreateColumn?.();
+      // Create a task in the column currently on screen (column creation
+      // lives in the column tab strip).
+      (window as any)._triggerCreateTask?.();
     } else {
       const title = await showCustomPrompt(t('enter_task_title'));
       if (title && columns.length > 0) {
@@ -227,6 +230,14 @@ function App() {
         </main>
         {breakpoint !== 'wide' && (
           <>
+            {token && boardId && (
+              <VoiceTaskButton
+                token={token}
+                boardId={boardId}
+                showToast={showToast}
+                onCreated={() => fetchBoardData(boardId, token)}
+              />
+            )}
             <button onClick={handleCreateBtnClick} style={{ bottom: 'calc(env(safe-area-inset-bottom, 0px) + 9rem)' }} className="fixed right-8 w-16 h-16 bg-brand-accent text-white rounded-[22px] shadow-brand-2xl flex items-center justify-center z-40 active:scale-90 transition-all ring-4 ring-white/20"><Plus size={32} strokeWidth={3} /></button>
             <nav style={{ bottom: 'calc(env(safe-area-inset-bottom, 0px) + 1.5rem)' }} className="fixed left-4 right-4 bg-surface/90 backdrop-blur-2xl border border-brand-border/40 px-4 flex h-[88px] pt-2 pb-2 z-40 shadow-brand-2xl rounded-[32px]">
               <NavItem id="kanban" icon={LayoutDashboard} label={t('board')} activeTab={activeTab} setActiveTab={setActiveTab} breakpoint={breakpoint} />

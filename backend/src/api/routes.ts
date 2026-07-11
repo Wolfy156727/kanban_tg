@@ -4,8 +4,9 @@ import { AuthController } from './AuthController';
 import { WorkspaceController } from './WorkspaceController';
 import { BoardController } from './BoardController';
 import { PushController } from './PushController';
+import { VoiceController } from './VoiceController';
 import { authMiddleware } from './middleware';
-import { upload } from './multer';
+import { upload, voiceUpload } from './multer';
 
 const router = Router();
 
@@ -23,6 +24,9 @@ router.get('/auth/me', AuthController.me);
 router.get('/push/vapid-public-key', PushController.getVapidKey);
 router.post('/push/subscribe', PushController.subscribe);
 router.post('/push/unsubscribe', PushController.unsubscribe);
+
+// Voice dictation from the mini app
+router.post('/voice/tasks', voiceUpload.single('file'), VoiceController.createTaskFromVoice);
 
 router.get('/tasks', TaskController.getTasks);
 router.post('/tasks', TaskController.createTask);

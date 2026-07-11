@@ -23,3 +23,12 @@ export const upload = multer({
     fileSize: 10 * 1024 * 1024 // 10MB limit
   }
 });
+
+// Voice dictation clips are small and short-lived — keep them in memory
+// (they go straight to the transcription API, never to disk).
+export const voiceUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: 15 * 1024 * 1024
+  }
+});

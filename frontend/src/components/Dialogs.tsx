@@ -102,7 +102,11 @@ export const DialogContainer = () => {
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-[1000] flex items-center justify-center p-6 overflow-hidden">
+      <div className={cn(
+        "fixed inset-0 z-[1000] flex justify-center p-6 overflow-hidden",
+        // Prompts sit near the top so the mobile keyboard never covers the input.
+        config.type === 'prompt' ? "items-start pt-[8vh]" : "items-center"
+      )}>
         <motion.div 
           initial={{ opacity: 0 }} 
           animate={{ opacity: 1 }} 

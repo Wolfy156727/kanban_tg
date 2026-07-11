@@ -515,13 +515,16 @@ const KanbanBoard = memo(({
   };
 
   useEffect(() => {
-    (window as any)._triggerCreateTask = () => { if (columns.length > 0) handleCreateTask(columns[0].id); };
-    (window as any)._triggerCreateColumn = () => handleCreateColumn();
-    return () => { 
-      (window as any)._triggerCreateTask = undefined; 
-      (window as any)._triggerCreateColumn = undefined; 
+    // The mobile FAB creates a task in the column currently on screen.
+    (window as any)._triggerCreateTask = () => {
+      if (columns.length > 0) handleCreateTask((columns[activeIdx] || columns[0]).id);
     };
-  }, [columns, boardId, tasks]);
+    (window as any)._triggerCreateColumn = () => handleCreateColumn();
+    return () => {
+      (window as any)._triggerCreateTask = undefined;
+      (window as any)._triggerCreateColumn = undefined;
+    };
+  }, [columns, boardId, tasks, activeIdx]);
 
   useEffect(() => {
     if (editingColumnId && inputRef.current) { inputRef.current.focus(); inputRef.current.select(); }
@@ -660,7 +663,7 @@ const KanbanBoard = memo(({
 
       {/* Mobile column switcher: swipe stays the primary gesture, the tab
           strip shows where you are and jumps on tap — nothing overlays cards. */}
-      {breakpoint !== 'wide' && columns.length > 1 && (
+      {breakpoint !== 'wide' && columns.length > 0 && (
         <div ref={tabsRef} className="flex gap-2 px-6 pt-1 pb-3 overflow-x-auto scrollbar-hide shrink-0">
           {columns.map((col, i) => {
             const count = tasks.filter((task) => task.columnId === col.id).length;
@@ -686,6 +689,14 @@ const KanbanBoard = memo(({
               </button>
             );
           })}
+          {/* Column creation moved here from the FAB (FAB now adds a task). */}
+          <button
+            onClick={handleCreateColumn}
+            title={t('add_column')}
+            className="w-9 h-9 shrink-0 rounded-full border border-dashed border-brand-border/80 bg-surface text-brand-muted flex items-center justify-center active:scale-90 transition-all hover:text-brand-accent hover:border-brand-accent/50"
+          >
+            <Plus size={16} />
+          </button>
         </div>
       )}
 
