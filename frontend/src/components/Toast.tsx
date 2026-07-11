@@ -14,20 +14,26 @@ interface ToastProps {
 }
 
 export const Toast = memo(({ toast, breakpoint }: ToastProps) => {
+  // Centering uses left/right + mx-auto (not translateX) so framer-motion's
+  // transform animation can't shove the toast off screen.
+  const isMobile = breakpoint !== 'wide';
   return (
     <AnimatePresence mode="wait">
       {toast && (
-        <motion.div 
-          initial={toast.type === 'welcome' ? { opacity: 0, y: -10, x: breakpoint === 'wide' ? 0 : '-50%' } : { opacity: 0, y: 10, x: '-50%' }} 
-          animate={{ opacity: 1, y: 0, x: breakpoint === 'wide' && toast.type === 'welcome' ? 0 : '-50%' }} 
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.2 }}
+        <motion.div
+          initial={{ opacity: 0, y: -80 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -80 }}
+          transition={{ type: 'spring', damping: 26, stiffness: 320 }}
+          style={isMobile ? { top: 'calc(env(safe-area-inset-top, 12px) + 12px)' } : undefined}
           className={cn(
-            "fixed z-[200] px-6 sm:px-8 py-4 rounded-[22px] shadow-brand-xl flex items-center gap-4 border backdrop-blur-xl min-w-0 max-w-[calc(100vw-2rem)] justify-center", 
-            toast.type === 'welcome' 
-              ? (breakpoint === 'wide' ? "top-10 right-10 left-auto translate-x-0" : "top-6 left-1/2 -translate-x-1/2") + " bg-brand-success/20 border-brand-success/30 text-brand-success font-medium" : 
-            toast.type === 'success' ? "bottom-24 left-1/2 -translate-x-1/2 bg-brand-success/90 border-brand-success/20 text-white font-medium" : 
-            "bottom-24 left-1/2 -translate-x-1/2 bg-brand-danger/90 border-brand-danger/20 text-white font-medium"
+            "fixed z-[200] px-6 sm:px-8 py-4 rounded-[22px] shadow-brand-xl flex items-center gap-4 border backdrop-blur-xl justify-center w-fit max-w-[calc(100vw-2rem)]",
+            isMobile ? "left-4 right-4 mx-auto" : "top-10 right-10",
+            toast.type === 'welcome'
+              ? "bg-brand-success/20 border-brand-success/30 text-brand-success font-medium"
+              : toast.type === 'success'
+                ? "bg-brand-success/90 border-brand-success/20 text-white font-medium"
+                : "bg-brand-danger/90 border-brand-danger/20 text-white font-medium"
           )}
         >
           {toast.type === 'welcome' ? <CheckCircle2 size={20} /> : (toast.type === 'success' ? <CheckCircle2 size={22} /> : <ShieldAlert size={22} />)}

@@ -40,10 +40,10 @@ const LanguageSwitcher = () => {
     <div className="relative" ref={dropdownRef}>
       <button 
         onClick={() => setIsOpen(!isOpen)}
-        className="flex items-center gap-2 px-3 py-2 rounded-xl bg-surface2 border border-brand-border hover:border-brand-accent/30 transition-all"
+        className="flex items-center gap-2 px-3 py-2 rounded-xl bg-brand-accent/10 border border-brand-accent/30 hover:border-brand-accent/50 transition-all"
       >
-        <span className="text-[10px] font-normal uppercase tracking-widest">{currentLanguage.label}</span>
-        <ChevronDown size={14} className={cn("text-brand-muted transition-transform", isOpen && "rotate-180")} />
+        <span className="text-[10px] font-semibold uppercase tracking-widest text-brand-accent">{currentLanguage.label}</span>
+        <ChevronDown size={14} className={cn("text-brand-accent/70 transition-transform", isOpen && "rotate-180")} />
       </button>
 
       {isOpen && (

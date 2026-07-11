@@ -16,6 +16,8 @@ export function useAppLogic() {
   const [selectedTask, setSelectedTask] = useState<any>(null);
   const [columns, setColumns] = useState<any[]>([]);
   const [boardColor, setBoardColor] = useState('#2563EB');
+  const [boardName, setBoardName] = useState('');
+  const [workspaces, setWorkspaces] = useState<any[]>([]);
   const [tasks, setTasks] = useState<any[]>([]);
   const [activeFilter, setActiveFilter] = useState<'all' | 'me' | 'urgent' | 'soon'>('all');
   const [members, setMembers] = useState<any[]>([]);
@@ -93,6 +95,8 @@ export function useAppLogic() {
       
       setColumns(newCols);
       setBoardColor(boardData.color || '#2563EB');
+      setBoardName(boardData.name || '');
+      setWorkspaces(wsData);
       setTasks(tasksData);
 
       localStorage.setItem(`board_cache_${bId}`, JSON.stringify({
@@ -179,6 +183,15 @@ export function useAppLogic() {
     }
     setLoading(false);
   }, [t, fetchBoardData, handleJoinByInvite]);
+
+  const switchBoard = useCallback((bId: string, wsId: string) => {
+    setBoardId(bId);
+    setWorkspaceId(wsId);
+    localStorage.setItem('boardId', bId);
+    localStorage.setItem('workspaceId', wsId);
+    const tok = token || localStorage.getItem('token');
+    if (tok) fetchBoardData(bId, tok, wsId);
+  }, [token, fetchBoardData]);
 
   const handleSearch = useCallback(async (query: string) => {
     setSearchQuery(query);
@@ -319,6 +332,7 @@ export function useAppLogic() {
   return {
     user, workspaceId, boardId, token, loading, error, activeTab, setActiveTab,
     selectedTask, setSelectedTask, columns, setColumns, boardColor, setBoardColor,
+    boardName, workspaces, switchBoard,
     tasks, setTasks, activeFilter, setActiveFilter, members, labels, toast,
     inviteToProcess, isSearchOpen, setIsSearchOpen, searchQuery, setSearchQuery,
     contextLoading, filteredTasks, showToast, handleSearch, handleUpdateTask,

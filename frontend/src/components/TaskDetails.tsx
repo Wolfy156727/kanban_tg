@@ -308,9 +308,9 @@ const TaskDetails = ({ task, onClose, onUpdate, onDelete, breakpoint, columns, m
     setTaskLabels(task.labels?.map(l => l.label.id) || []);
   }, [task.id, task.columnId, task.priority, task.description, task.dueAt, task.reminderAt, task.assigneeUserId, task.labels, task.recurrence]);
 
-  const handleDone = async () => {
-    const updates: Record<string, unknown> = {};
-    if (draftColumnId !== task.columnId) updates.columnId = draftColumnId;
+  const handleDone = async (extraUpdates: Record<string, unknown> = {}) => {
+    const updates: Record<string, unknown> = { ...extraUpdates };
+    if (!('columnId' in updates) && draftColumnId !== task.columnId) updates.columnId = draftColumnId;
     if (draftTitle !== task.title && draftTitle.trim()) updates.title = draftTitle;
     if (draftPriority !== task.priority) updates.priority = draftPriority;
     if (draftDescription !== (task.description || '')) updates.description = draftDescription;
@@ -345,6 +345,18 @@ const TaskDetails = ({ task, onClose, onUpdate, onDelete, breakpoint, columns, m
       if (labelPromises.length > 0) await Promise.all(labelPromises);
       onClose();
     } finally { setSaving(false); }
+  };
+
+  // "Выполнено": save any pending edits AND move the task to the done column.
+  const doneColumn = (columns as any[]).find((c: any) => c.isDone)
+    || (columns as any[]).find((c: any) => /заверш|done|готов/i.test(c.name));
+  const isTaskDone = Boolean((columns as any[]).find((c: any) => c.id === task.columnId)?.isDone);
+
+  const handleComplete = async () => {
+    if (window.Telegram?.WebApp?.HapticFeedback) {
+      window.Telegram.WebApp.HapticFeedback.notificationOccurred('success');
+    }
+    await handleDone(doneColumn ? { columnId: doneColumn.id } : {});
   };
 
   const handleDelete = async () => {
@@ -841,13 +853,27 @@ const TaskDetails = ({ task, onClose, onUpdate, onDelete, breakpoint, columns, m
         "px-6 py-6 sm:px-10 sm:py-8 border-t border-brand-border/50 bg-surface shadow-[0_-8px_30px_rgba(0,0,0,0.02)] backdrop-blur-md shrink-0",
         isMobile ? "pb-[calc(env(safe-area-inset-bottom,20px)+24px)]" : "pb-8"
       )}>
-        <button 
-          onClick={handleDone} disabled={saving}
-          className="w-full py-4.5 bg-brand-accent text-white rounded-[20px] font-medium uppercase tracking-[0.2em] shadow-brand-xl active:scale-[0.98] transition-all flex items-center justify-center gap-3 disabled:opacity-70 text-sm"
-        >
-          {saving ? <Loader2 size={20} className="animate-spin" /> : <CheckCircle2 size={20} />}
-          {saving ? '...' : t('done')}
-        </button>
+        <div className="flex gap-3">
+          {!isTaskDone && doneColumn && (
+            <button
+              onClick={handleComplete} disabled={saving}
+              className="flex-[1.4] py-4.5 bg-brand-success text-white rounded-[20px] font-medium uppercase tracking-[0.15em] shadow-brand-xl active:scale-[0.98] transition-all flex items-center justify-center gap-2.5 disabled:opacity-70 text-sm"
+            >
+              {saving ? <Loader2 size={20} className="animate-spin" /> : <CheckCircle2 size={20} />}
+              {t('mark_done')}
+            </button>
+          )}
+          <button
+            onClick={() => handleDone()} disabled={saving}
+            className={cn(
+              "py-4.5 rounded-[20px] font-medium uppercase tracking-[0.15em] shadow-brand-xl active:scale-[0.98] transition-all flex items-center justify-center gap-2.5 disabled:opacity-70 text-sm",
+              !isTaskDone && doneColumn ? "flex-1 bg-brand-accent text-white" : "w-full bg-brand-accent text-white"
+            )}
+          >
+            {saving ? <Loader2 size={20} className="animate-spin" /> : <RefreshCw size={18} />}
+            {t('save')}
+          </button>
+        </div>
       </div>
     </div>
   );

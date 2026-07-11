@@ -119,9 +119,9 @@ export default function VoiceTaskButton({ token, boardId, showToast, onCreated }
     <button
       onClick={handleClick}
       disabled={state === 'processing'}
-      style={{ bottom: 'calc(env(safe-area-inset-bottom, 0px) + 14rem)' }}
+      style={{ bottom: 'calc(env(safe-area-inset-bottom, 0px) + 9rem)' }}
       className={cn(
-        "fixed right-8 w-16 h-16 rounded-[22px] shadow-brand-2xl flex flex-col items-center justify-center z-40 active:scale-90 transition-all ring-4",
+        "fixed right-[6.75rem] w-16 h-16 rounded-[22px] shadow-brand-2xl flex flex-col items-center justify-center z-40 active:scale-90 transition-all ring-4",
         state === 'recording'
           ? "bg-brand-danger text-white ring-brand-danger/30 animate-pulse"
           : "bg-surface text-brand-accent ring-white/20 border border-brand-accent/30"

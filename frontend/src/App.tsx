@@ -13,6 +13,7 @@ import TaskDetails from './components/TaskDetails';
 import TeamManagement from './components/TeamManagement';
 import AnalyticsView from './components/AnalyticsView';
 import ArchiveView from './components/ArchiveView';
+import BoardSwitcher from './components/BoardSwitcher';
 import VoiceTaskButton from './components/VoiceTaskButton';
 import LanguageSwitcher from './components/LanguageSwitcher';
 import { DialogContainer, showCustomPrompt } from './components/Dialogs';
@@ -41,11 +42,12 @@ function App() {
   const {
     user, workspaceId, boardId, token, loading, error, activeTab, setActiveTab,
     selectedTask, columns, boardColor, setBoardColor,
+    boardName, workspaces, switchBoard,
     activeFilter, setActiveFilter, members, labels, toast,
     inviteToProcess, isSearchOpen, setIsSearchOpen, searchQuery,
     contextLoading, filteredTasks, showToast, handleSearch, handleUpdateTask,
     handleDeleteTask, handleCreateTaskLocally, fetchTaskContext, handleCloseTaskDetails,
-    fetchBoardData, setWorkspaceId, setBoardId, initApp
+    fetchBoardData, initApp
   } = useAppLogic();
 
   useEffect(() => {
@@ -88,6 +90,13 @@ function App() {
 
   const FilterBar = () => (
     <div className={cn("flex items-center gap-2 mb-6 overflow-x-auto pb-2 scrollbar-hide", breakpoint !== 'wide' && "px-6 mt-4")}>
+      <BoardSwitcher
+        workspaces={workspaces}
+        currentBoardId={boardId}
+        boardName={boardName}
+        onSwitch={(bId, wsId) => { switchBoard(bId, wsId); showToast(t('board_switched'), 'success'); }}
+      />
+      <div className="w-px h-6 bg-brand-border/60 shrink-0" />
       {[
         { id: 'all', label: t('all_tasks'), icon: ListTodo },
         { id: 'me', label: t('my_tasks'), icon: UserIcon },
@@ -135,11 +144,12 @@ function App() {
               <AnimatePresence>
                 {isHeaderDropdownOpen && (
                   <>
-                    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-10 bg-brand-text/5 backdrop-blur-[2px]" onClick={() => setIsHeaderDropdownOpen(false)} />
-                    <motion.div 
-                      initial={{ opacity: 0, y: 5, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 5, scale: 0.98 }} 
+                    {/* z above the header (z-30) and bottom nav (z-40) so a tap anywhere outside the menu closes it */}
+                    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-[90] bg-brand-text/5 backdrop-blur-[2px]" onClick={() => setIsHeaderDropdownOpen(false)} />
+                    <motion.div
+                      initial={{ opacity: 0, y: 5, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 5, scale: 0.98 }}
                       transition={{ duration: 0.1 }}
-                      className="absolute top-full left-0 mt-4 w-60 bg-surface border border-brand-border/60 rounded-[28px] shadow-brand-2xl z-20 overflow-hidden py-3 p-2"
+                      className="absolute top-full left-0 mt-4 w-60 bg-surface border border-brand-border/60 rounded-[28px] shadow-brand-2xl z-[95] overflow-hidden py-3 p-2"
                     >
                       {[
                         { id: 'kanban', icon: LayoutDashboard, label: t('board') },
@@ -203,11 +213,7 @@ function App() {
                 user={user} 
                 onBoardColorChange={(color, bId) => { if (!boardId || bId === boardId) setBoardColor(color); }} 
                 onBoardSwitch={(bId, wsId) => {
-                  setBoardId(bId);
-                  setWorkspaceId(wsId);
-                  localStorage.setItem('boardId', bId);
-                  localStorage.setItem('workspaceId', wsId);
-                  fetchBoardData(bId, token, wsId);
+                  switchBoard(bId, wsId);
                   showToast(t('board_switched'), 'success');
                 }}
               />}

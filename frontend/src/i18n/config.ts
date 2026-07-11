@@ -188,6 +188,9 @@ const resources = {
       "confirm": "Confirm",
       "auth_success_msg": "Authorized as Telegram ID {{id}}",
       "board_switched": "Board switched successfully",
+      "mark_done": "Complete",
+      "save": "Save",
+      "boards": "Boards",
       "active": "Active",
       "switch": "Switch"
     }
@@ -378,6 +381,9 @@ const resources = {
       "confirm": "Подтвердить",
       "auth_success_msg": "Вы авторизовались под аккаунтом телеграм {{id}}",
       "board_switched": "Доска успешно переключена",
+      "mark_done": "Выполнено",
+      "save": "Сохранить",
+      "boards": "Доски",
       "active": "Активна",
       "switch": "Выбрать"
     }
