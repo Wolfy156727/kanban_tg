@@ -1,11 +1,19 @@
 import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 
+const INIT_DATA_MAX_AGE_SEC = 24 * 60 * 60; // reject initData older than 24h (replay)
+
 export class AuthService {
   static validateInitData(initData: string, botToken: string): boolean {
     const params = new URLSearchParams(initData);
     const hash = params.get('hash');
+    if (!hash) return false;
     params.delete('hash');
+
+    const authDate = Number(params.get('auth_date'));
+    if (!Number.isFinite(authDate) || Date.now() / 1000 - authDate > INIT_DATA_MAX_AGE_SEC) {
+      return false;
+    }
 
     const dataCheckString = Array.from(params.entries())
       .sort(([a], [b]) => a.localeCompare(b))
@@ -22,7 +30,11 @@ export class AuthService {
       .update(dataCheckString)
       .digest('hex');
 
-    return calculatedHash === hash;
+    try {
+      return crypto.timingSafeEqual(Buffer.from(calculatedHash, 'hex'), Buffer.from(hash, 'hex'));
+    } catch {
+      return false;
+    }
   }
 
   static parseInitData(initData: string): any {

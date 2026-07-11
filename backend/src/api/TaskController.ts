@@ -4,6 +4,15 @@ import { TaskService, CreateTaskSchema, UpdateTaskSchema } from '../services/Tas
 import { serializeData } from '../utils/serialize';
 import { parseSearchQuery } from '../services/SearchParser';
 import { z } from 'zod';
+import {
+  requireWorkspaceMember,
+  requireWorkspaceAdmin,
+  requireTaskAccess,
+  requireBoardAccess,
+  requireSubtaskAccess,
+  requireAttachmentAccess,
+} from './guards';
+import { signUploadUrl } from '../utils/uploadSign';
 
 import path from 'path';
 import fs from 'fs';
@@ -16,13 +25,15 @@ export class TaskController {
       const query = req.query.q as string | undefined;
       const currentUserId = (req as any).user?.id;
 
+      if (!boardId) {
+        return res.status(400).json({ error: 'boardId is required' });
+      }
+      if (!(await requireBoardAccess(req, res, boardId))) return;
+
       const where: any = {
         isDeleted: false,
+        boardId,
       };
-
-      if (boardId) {
-        where.boardId = boardId;
-      }
 
       if (query) {
         if (query.startsWith('id:')) {
@@ -165,6 +176,17 @@ export class TaskController {
     try {
       const validated = CreateTaskSchema.parse(req.body);
       const currentUserId = (req as any).user?.id;
+
+      if (!(await requireWorkspaceMember(req, res, validated.workspaceId))) return;
+      const board = await prisma.board.findUnique({ where: { id: validated.boardId } });
+      if (!board || board.workspaceId !== validated.workspaceId) {
+        return res.status(400).json({ error: 'Board does not belong to the workspace' });
+      }
+      const column = await prisma.column.findUnique({ where: { id: validated.columnId } });
+      if (!column || column.boardId !== validated.boardId) {
+        return res.status(400).json({ error: 'Column does not belong to the board' });
+      }
+
       const task = await TaskService.createTask(validated as any, currentUserId ? BigInt(currentUserId) : undefined);
       const serialized = serializeData(task);
       res.status(201).json(serialized);
@@ -182,6 +204,16 @@ export class TaskController {
       const id = req.params.id as string;
       const validated = UpdateTaskSchema.parse(req.body);
       const currentUserId = (req as any).user?.id;
+
+      const existing = await requireTaskAccess(req, res, id);
+      if (!existing) return;
+      if (validated.columnId) {
+        const column = await prisma.column.findUnique({ where: { id: validated.columnId } });
+        if (!column || column.boardId !== existing.boardId) {
+          return res.status(400).json({ error: 'Column does not belong to the task board' });
+        }
+      }
+
       const task = await TaskService.updateTask(id, validated, currentUserId ? BigInt(currentUserId) : undefined);
       const serialized = serializeData(task);
       res.json(serialized);
@@ -197,6 +229,7 @@ export class TaskController {
   static async deleteTask(req: Request, res: Response) {
     try {
       const id = req.params.id as string;
+      if (!(await requireTaskAccess(req, res, id))) return;
       await TaskService.deleteTask(id);
       res.status(204).send();
     } catch (error) {
@@ -208,6 +241,7 @@ export class TaskController {
   static async restoreTask(req: Request, res: Response) {
     try {
       const id = req.params.id as string;
+      if (!(await requireTaskAccess(req, res, id))) return;
       const task = await (prisma.task as any).update({
         where: { id },
         data: { isDeleted: false, deletedAt: null }
@@ -222,6 +256,9 @@ export class TaskController {
   static async permanentDeleteTask(req: Request, res: Response) {
     try {
       const id = req.params.id as string;
+      const task = await requireTaskAccess(req, res, id);
+      if (!task) return;
+      if (!(await requireWorkspaceAdmin(req, res, task.workspaceId))) return;
       await (prisma.task as any).delete({ where: { id } });
       res.status(204).send();
     } catch (error) {
@@ -233,6 +270,7 @@ export class TaskController {
   static async unarchiveTask(req: Request, res: Response) {
     try {
       const id = req.params.id as string;
+      if (!(await requireTaskAccess(req, res, id))) return;
       const task = await (prisma.task as any).update({
         where: { id },
         data: { isArchived: false }
@@ -247,6 +285,7 @@ export class TaskController {
   static async getTimeline(req: Request, res: Response) {
     try {
       const { id } = req.params;
+      if (!(await requireTaskAccess(req, res, id as string))) return;
       const limit = req.query.limit ? parseInt(req.query.limit as string) : 50;
       const offset = req.query.offset ? parseInt(req.query.offset as string) : 0;
 
@@ -268,6 +307,7 @@ export class TaskController {
   static async getComments(req: Request, res: Response) {
     try {
       const { id } = req.params;
+      if (!(await requireTaskAccess(req, res, id as string))) return;
       const comments = await (prisma.comment as any).findMany({
         where: { taskId: id },
         orderBy: { createdAt: 'desc' },
@@ -287,6 +327,7 @@ export class TaskController {
       const currentUserId = (req as any).user?.id;
 
       if (!body) return res.status(400).json({ error: 'Comment body is required' });
+      if (!(await requireTaskAccess(req, res, id as string))) return;
 
       const comment = await (prisma.comment as any).create({
         data: {
@@ -334,6 +375,7 @@ export class TaskController {
   static async getSubtasks(req: Request, res: Response) {
     try {
       const { id } = req.params;
+      if (!(await requireTaskAccess(req, res, id as string))) return;
       const subtasks = await (prisma as any).subtask.findMany({
         where: { taskId: id },
         orderBy: { position: 'asc' }
@@ -351,6 +393,7 @@ export class TaskController {
       const { title, position } = req.body;
 
       if (!title) return res.status(400).json({ error: 'Title is required' });
+      if (!(await requireTaskAccess(req, res, id as string))) return;
 
       const subtask = await (prisma as any).subtask.create({
         data: {
@@ -373,6 +416,7 @@ export class TaskController {
       const { id } = req.params;
       const { title, isDone, position } = req.body;
 
+      if (!(await requireSubtaskAccess(req, res, id as string))) return;
       const subtask = await (prisma as any).subtask.update({
         where: { id },
         data: { title, isDone, position }
@@ -388,6 +432,7 @@ export class TaskController {
   static async deleteSubtask(req: Request, res: Response) {
     try {
       const { id } = req.params;
+      if (!(await requireSubtaskAccess(req, res, id as string))) return;
       await (prisma as any).subtask.delete({ where: { id } });
       res.status(204).send();
     } catch (error) {
@@ -403,8 +448,7 @@ export class TaskController {
 
       if (!file) return res.status(400).json({ error: 'File is required' });
 
-      const task = await (prisma.task as any).findUnique({ where: { id } });
-      if (!task) return res.status(404).json({ error: 'Task not found' });
+      if (!(await requireTaskAccess(req, res, id as string))) return;
 
       const attachment = await (prisma.attachment as any).create({
         data: {
@@ -416,7 +460,7 @@ export class TaskController {
         }
       });
 
-      res.status(201).json(serializeData(attachment));
+      res.status(201).json(serializeData({ ...attachment, url: signUploadUrl(attachment.url) }));
     } catch (error) {
       console.error('Failed to add attachment:', error);
       res.status(500).json({ error: 'Failed to add attachment' });
@@ -426,11 +470,13 @@ export class TaskController {
   static async getAttachments(req: Request, res: Response) {
     try {
       const { id } = req.params;
+      if (!(await requireTaskAccess(req, res, id as string))) return;
       const attachments = await (prisma as any).attachment.findMany({
         where: { taskId: id },
         orderBy: { createdAt: 'desc' }
       });
-      res.json(serializeData(attachments));
+      const signed = attachments.map((a: any) => ({ ...a, url: signUploadUrl(a.url) }));
+      res.json(serializeData(signed));
     } catch (error) {
       console.error('Failed to fetch attachments:', error);
       res.status(500).json({ error: 'Failed to fetch attachments' });
@@ -440,9 +486,8 @@ export class TaskController {
   static async deleteAttachment(req: Request, res: Response) {
     try {
       const { id } = req.params;
-      const attachment = await (prisma.attachment as any).findUnique({ where: { id } });
-      
-      if (!attachment) return res.status(404).json({ error: 'Attachment not found' });
+      const attachment = await requireAttachmentAccess(req, res, id as string);
+      if (!attachment) return;
 
       // Delete file from disk
       const filePath = path.join(__dirname, '../../uploads', path.basename(attachment.url));
@@ -464,6 +509,12 @@ export class TaskController {
       const { labelId } = req.body;
 
       if (!labelId) return res.status(400).json({ error: 'Label ID is required' });
+      const task = await requireTaskAccess(req, res, id as string);
+      if (!task) return;
+      const label = await prisma.label.findUnique({ where: { id: labelId } });
+      if (!label || label.workspaceId !== task.workspaceId) {
+        return res.status(400).json({ error: 'Label does not belong to the task workspace' });
+      }
 
       const taskLabel = await (prisma as any).taskLabel.upsert({
         where: { taskId_labelId: { taskId: id, labelId } },
@@ -482,6 +533,7 @@ export class TaskController {
     try {
       const { id, labelId } = req.params;
 
+      if (!(await requireTaskAccess(req, res, id as string))) return;
       await (prisma as any).taskLabel.delete({
         where: { taskId_labelId: { taskId: id, labelId } }
       });

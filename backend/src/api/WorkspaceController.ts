@@ -1,6 +1,12 @@
 import { Request, Response } from 'express';
 import prisma from '../utils/prisma';
 import { serializeData } from '../utils/serialize';
+import {
+  requireWorkspaceMember,
+  requireWorkspaceAdmin,
+  requireLabelAccess,
+  usersShareWorkspace,
+} from './guards';
 
 export class WorkspaceController {
   static async getMyWorkspaces(req: Request, res: Response) {
@@ -153,6 +159,12 @@ export class WorkspaceController {
       const { userId, role } = req.body;
 
       if (!userId) return res.status(400).json({ error: 'User ID is required' });
+      if (!(await requireWorkspaceAdmin(req, res, workspaceId))) return;
+
+      const allowedRoles = ['Admin', 'Manager', 'Member', 'Guest', 'Auditor'];
+      if (role && !allowedRoles.includes(role)) {
+        return res.status(400).json({ error: 'Invalid role' });
+      }
 
       const member = await prisma.workspaceMember.create({
         data: {
@@ -173,6 +185,16 @@ export class WorkspaceController {
     try {
       const workspaceId = req.params.workspaceId as string;
       const userId = req.params.userId as string;
+      const currentUserId = (req as any).user.id;
+
+      // Leaving the workspace yourself is always allowed; removing others needs admin.
+      if (String(currentUserId) !== String(userId)) {
+        if (!(await requireWorkspaceAdmin(req, res, workspaceId))) return;
+        const target = await prisma.workspace.findUnique({ where: { id: workspaceId } });
+        if (target && target.ownerUserId === BigInt(userId)) {
+          return res.status(403).json({ error: 'Cannot remove the workspace owner' });
+        }
+      }
 
       await prisma.workspaceMember.delete({
         where: {
@@ -193,6 +215,12 @@ export class WorkspaceController {
   static async getUserInfo(req: Request, res: Response) {
     try {
       const id = req.params.id as string;
+      const currentUserId = (req as any).user.id;
+
+      if (!(await usersShareWorkspace(BigInt(currentUserId), BigInt(id)))) {
+        return res.status(403).json({ error: 'No shared workspace with this user' });
+      }
+
       const user = await prisma.user.findUnique({
         where: { id: BigInt(id) }
       });
@@ -234,6 +262,7 @@ export class WorkspaceController {
 
       const where: any = {};
       if (workspaceId) {
+        if (!(await requireWorkspaceMember(req, res, workspaceId as string))) return;
         where.workspaceId = workspaceId as string;
       } else if (targetUserId) {
         where.OR = [
@@ -267,8 +296,16 @@ export class WorkspaceController {
         senderId: BigInt(userId)
       };
 
-      if (workspaceId) data.workspaceId = workspaceId;
-      if (targetUserId) data.receiverId = BigInt(targetUserId);
+      if (workspaceId) {
+        if (!(await requireWorkspaceMember(req, res, workspaceId))) return;
+        data.workspaceId = workspaceId;
+      }
+      if (targetUserId) {
+        if (!(await usersShareWorkspace(BigInt(userId), BigInt(targetUserId)))) {
+          return res.status(403).json({ error: 'No shared workspace with this user' });
+        }
+        data.receiverId = BigInt(targetUserId);
+      }
 
       const message = await (prisma as any).message.create({
         data,
@@ -364,6 +401,7 @@ export class WorkspaceController {
   static async getLabels(req: Request, res: Response) {
     try {
       const workspaceId = req.params.workspaceId as string;
+      if (!(await requireWorkspaceMember(req, res, workspaceId))) return;
       const labels = await (prisma as any).label.findMany({
         where: { workspaceId }
       });
@@ -380,6 +418,7 @@ export class WorkspaceController {
       const { name, color } = req.body;
 
       if (!name || !color) return res.status(400).json({ error: 'Name and color are required' });
+      if (!(await requireWorkspaceMember(req, res, workspaceId))) return;
 
       const label = await (prisma as any).label.create({
         data: {
@@ -401,6 +440,7 @@ export class WorkspaceController {
       const { id } = req.params;
       const { name, color } = req.body;
 
+      if (!(await requireLabelAccess(req, res, id as string))) return;
       const label = await (prisma as any).label.update({
         where: { id },
         data: { name, color }
@@ -416,7 +456,8 @@ export class WorkspaceController {
   static async deleteLabel(req: Request, res: Response) {
     try {
       const { id } = req.params;
-      
+
+      if (!(await requireLabelAccess(req, res, id as string))) return;
       await (prisma as any).$transaction([
         (prisma as any).taskLabel.deleteMany({ where: { labelId: id } }),
         (prisma as any).label.delete({ where: { id } })
@@ -439,6 +480,7 @@ export class WorkspaceController {
       };
 
       if (workspaceId) {
+        if (!(await requireWorkspaceMember(req, res, workspaceId))) return;
         where.workspaceId = workspaceId;
       } else {
         // Show for all workspaces where user is a member

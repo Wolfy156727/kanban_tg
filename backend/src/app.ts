@@ -6,6 +6,7 @@ import pinoHttp from 'pino-http';
 import logger from './utils/logger';
 import apiRoutes from './api/routes';
 import path from 'path';
+import { verifyUploadSignature } from './utils/uploadSign';
 
 const app = express();
 
@@ -34,15 +35,37 @@ const authLimiter = rateLimit({
 app.use('/api/v1/auth/login', authLimiter);
 app.use('/api', limiter);
 
-app.use(cors());
+// The frontend is served by this same server (same origin). Cross-origin
+// requests are only expected from the MINI_APP_URL host, if it differs.
+const allowedOrigins = new Set<string>();
+if (process.env.MINI_APP_URL) {
+  try { allowedOrigins.add(new URL(process.env.MINI_APP_URL).origin); } catch {}
+}
+app.use(cors({
+  origin: (origin, cb) => {
+    // Same-origin / non-browser requests carry no Origin header.
+    if (!origin || allowedOrigins.size === 0 || allowedOrigins.has(origin)) return cb(null, true);
+    return cb(null, false);
+  },
+}));
 app.use(express.json());
 
 // API Routes
 app.use('/api/v1', apiRoutes);
 
-// Serve uploaded files
+// Serve uploaded files — only via short-lived signed URLs issued by the API
+// (attachments render via <img src>/<a href>, so Bearer auth is not possible).
 const uploadsPath = path.join(__dirname, '../uploads');
-app.use('/uploads', express.static(uploadsPath));
+app.get('/uploads/:filename', (req, res) => {
+  const filename = path.basename(String(req.params.filename)); // no traversal
+  const { exp, sig } = req.query as { exp?: string; sig?: string };
+  if (!verifyUploadSignature(filename, exp, sig)) {
+    return res.status(403).json({ error: 'Invalid or expired file link' });
+  }
+  res.sendFile(path.join(uploadsPath, filename), (err) => {
+    if (err && !res.headersSent) res.status(404).json({ error: 'File not found' });
+  });
+});
 
 // Serve Mini App Static Files
 const frontendPath = path.join(__dirname, '../../frontend/dist');

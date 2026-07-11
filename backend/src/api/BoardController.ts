@@ -2,11 +2,13 @@ import { Request, Response } from 'express';
 import prisma from '../utils/prisma';
 import { serializeData } from '../utils/serialize';
 import { TrelloImporter, ImportConfig } from '../services/Importer';
+import { requireBoardAccess, requireColumnAccess, requireWorkspaceMember } from './guards';
 
 export class BoardController {
   static async getBoard(req: Request, res: Response) {
     try {
       const id = req.params.id as string;
+      if (!(await requireBoardAccess(req, res, id))) return;
       const board = await (prisma.board as any).findUnique({
         where: { id },
         include: {
@@ -35,6 +37,7 @@ export class BoardController {
       const id = req.params.id as string;
       const { name, color } = req.body;
 
+      if (!(await requireBoardAccess(req, res, id))) return;
       const updateData: any = {};
       if (name !== undefined) updateData.name = name;
       if (color !== undefined) updateData.color = color;
@@ -54,6 +57,7 @@ export class BoardController {
   static async getTrash(req: Request, res: Response) {
     try {
       const { id } = req.params;
+      if (!(await requireBoardAccess(req, res, id as string))) return;
       const [tasks, columns] = await Promise.all([
         (prisma.task as any).findMany({
           where: { boardId: id, isDeleted: true },
@@ -74,6 +78,7 @@ export class BoardController {
   static async getArchive(req: Request, res: Response) {
     try {
       const { id } = req.params;
+      if (!(await requireBoardAccess(req, res, id as string))) return;
       const tasks = await (prisma.task as any).findMany({
         where: { boardId: id, isArchived: true, isDeleted: false },
         include: { column: true }
@@ -89,6 +94,7 @@ export class BoardController {
   static async restoreColumn(req: Request, res: Response) {
     try {
       const { id } = req.params;
+      if (!(await requireColumnAccess(req, res, id as string))) return;
       const column = await (prisma.column as any).update({
         where: { id },
         data: { isDeleted: false, deletedAt: null }
@@ -105,6 +111,7 @@ export class BoardController {
       const boardId = req.params.boardId as string;
       const { name } = req.body;
 
+      if (!(await requireBoardAccess(req, res, boardId))) return;
       // Get last position
       const lastColumn = await (prisma.column as any).findFirst({
         where: { boardId },
@@ -131,6 +138,7 @@ export class BoardController {
     try {
       const { id } = req.params;
 
+      if (!(await requireColumnAccess(req, res, id as string))) return;
       // Check if column has any non-deleted tasks
       const taskCount = await (prisma.task as any).count({
         where: { columnId: id, isDeleted: false }
@@ -157,6 +165,8 @@ export class BoardController {
       const workspaceId = req.params.workspaceId as string;
       const { trelloData, config } = req.body;
       const currentUserId = (req as any).user?.id;
+
+      if (!(await requireWorkspaceMember(req, res, workspaceId))) return;
 
       const importConfig: ImportConfig = {
         workspaceId,
