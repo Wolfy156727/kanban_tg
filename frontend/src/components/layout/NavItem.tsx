@@ -23,8 +23,8 @@ export const NavItem = ({ id, icon: Icon, label, hasBadge, activeTab, setActiveT
     <button 
       onClick={() => setActiveTab(id)} 
       className={cn(
-        "flex flex-col items-center justify-center transition-all gap-1.5", 
-        isWide ? "flex-row w-full justify-start px-5 py-3.5 gap-4 rounded-2xl" : "flex-1", 
+        "flex flex-col items-center justify-center transition-all gap-1",
+        isWide ? "flex-row w-full justify-start px-5 py-3.5 gap-4 rounded-2xl" : "flex-1 min-w-0",
         isActive ? "text-brand-accent bg-brand-accent/[0.03]" : "text-brand-muted hover:text-brand-text"
       )}
     >
@@ -32,7 +32,10 @@ export const NavItem = ({ id, icon: Icon, label, hasBadge, activeTab, setActiveT
         <Icon size={isWide ? 20 : 24} strokeWidth={isActive ? 2.5 : 2} />
         {hasBadge && <div className="absolute top-2 right-2 w-2.5 h-2.5 bg-brand-accent rounded-full border-2 border-surface shadow-sm" />}
       </div>
-      <span className={cn("text-[10px] font-medium uppercase tracking-wider", isWide ? "text-sm normal-case tracking-tight font-medium" : "")}>
+      <span className={cn(
+        "text-[9px] font-medium uppercase tracking-wide max-w-full truncate",
+        isWide ? "text-sm normal-case tracking-tight font-medium" : ""
+      )}>
         {label}
       </span>
     </button>

@@ -176,27 +176,24 @@ const TaskCard = memo(({
   );
 });
 
-const SortableColumn = ({ 
-  column, 
-  idx,
-  columnsCount,
-  breakpoint, 
-  boardColor, 
-  editingColumnId, 
-  tempColumnName, 
-  setTempColumnName, 
-  saveColumnName, 
-  startEditingColumn, 
-  handleDeleteColumn, 
-  handleCreateTask, 
-  tasks, 
-  onDragOver, 
-  onDragLeave, 
-  onDrop, 
+const SortableColumn = ({
+  column,
+  breakpoint,
+  boardColor,
+  editingColumnId,
+  tempColumnName,
+  setTempColumnName,
+  saveColumnName,
+  startEditingColumn,
+  handleDeleteColumn,
+  handleCreateTask,
+  tasks,
+  onDragOver,
+  onDragLeave,
+  onDrop,
   translateColumnName,
   t,
   inputRef,
-  scrollToIndex,
   selectedTaskIds,
   isBulkMode,
   onSelectTask,
@@ -226,30 +223,9 @@ const SortableColumn = ({
       style={style}
       className={cn(
         "flex flex-col shrink-0 snap-center relative", 
-        breakpoint === 'wide' ? "flex-1 min-w-[320px] max-w-[600px] px-0" : "w-full px-6"
+        breakpoint === 'wide' ? "flex-1 min-w-[320px] max-w-[600px] px-0" : "w-full px-4"
       )}
     >
-      {/* Nav Arrows - Mobile Only */}
-      {breakpoint !== 'wide' && idx > 0 && (
-        <button onClick={() => scrollToIndex(idx - 1)} className="absolute left-2 top-24 w-12 h-12 flex items-center justify-center rounded-2xl bg-surface/80 backdrop-blur-xl border border-brand-border/40 shadow-brand-lg hover:bg-brand-accent hover:text-white transition-all z-[15] group/btn active:scale-90">
-          <ChevronLeft size={28} className="text-brand-text group-hover/btn:text-white" />
-        </button>
-      )}
-      {breakpoint !== 'wide' && idx < columnsCount - 1 && (
-        <button onClick={() => scrollToIndex(idx + 1)} className="absolute right-2 top-24 w-12 h-12 flex items-center justify-center rounded-2xl bg-surface/80 backdrop-blur-xl border border-brand-border/40 shadow-brand-lg hover:bg-brand-accent hover:text-white transition-all z-[15] group/btn active:scale-90">
-          <ChevronRight size={28} className="text-brand-text group-hover/btn:text-white" />
-        </button>
-      )}
-      
-      {/* Dots */}
-      {breakpoint !== 'wide' && (
-        <div className="absolute bottom-24 left-1/2 -translate-x-1/2 flex gap-2 z-[15] bg-surface/40 backdrop-blur-md px-3 py-2 rounded-full border border-brand-border/20 shadow-sm">
-          {Array.from({ length: columnsCount }).map((_, i) => (
-            <div key={i} onClick={() => scrollToIndex(i)} className={cn("w-2 h-2 rounded-full transition-all duration-500 cursor-pointer shadow-sm", i === idx ? "bg-brand-accent w-6" : "bg-brand-muted/30 hover:bg-brand-muted/50")} />
-          ))}
-        </div>
-      )}
-
       <div className="flex items-center justify-between px-3 mb-4 sticky top-0 bg-bg/90 backdrop-blur-xl z-10 py-3 border-b border-brand-border/10 rounded-b-[24px] shadow-sm">
         <div className="absolute top-0 left-0 right-0 h-1 rounded-full opacity-80" style={{ backgroundColor: boardColor }} />
         
@@ -350,8 +326,10 @@ const KanbanBoard = memo(({
   const breakpoint = useBreakpoint();
   const inputRef = useRef<HTMLInputElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const tabsRef = useRef<HTMLDivElement>(null);
   const [canScrollLeft, setCanScrollLeft] = useState(false);
   const [canScrollRight, setCanScrollRight] = useState(false);
+  const [activeIdx, setActiveIdx] = useState(0);
   const [activeId, setActiveId] = useState<string | null>(null);
 
   const sensors = useSensors(
@@ -393,8 +371,20 @@ const KanbanBoard = memo(({
       // Use 1px threshold and Math.ceil to handle sub-pixel rendering issues
       setCanScrollLeft(scrollLeft > 1);
       setCanScrollRight(Math.ceil(scrollLeft + offsetWidth) < scrollWidth - 1);
+      // On mobile each column is exactly one viewport wide (snap), so the
+      // active column follows the swipe position.
+      if (breakpoint !== 'wide' && offsetWidth > 0) {
+        const idx = Math.min(Math.max(Math.round(scrollLeft / offsetWidth), 0), Math.max(columns.length - 1, 0));
+        setActiveIdx((prev) => (prev === idx ? prev : idx));
+      }
     }
   };
+
+  // Keep the active column tab visible in the tab strip.
+  useEffect(() => {
+    const el = tabsRef.current?.children[activeIdx] as HTMLElement | undefined;
+    el?.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+  }, [activeIdx]);
 
   useEffect(() => {
     checkScroll();
@@ -668,7 +658,38 @@ const KanbanBoard = memo(({
         </button>
       )}
 
-      <DndContext 
+      {/* Mobile column switcher: swipe stays the primary gesture, the tab
+          strip shows where you are and jumps on tap — nothing overlays cards. */}
+      {breakpoint !== 'wide' && columns.length > 1 && (
+        <div ref={tabsRef} className="flex gap-2 px-6 pt-1 pb-3 overflow-x-auto scrollbar-hide shrink-0">
+          {columns.map((col, i) => {
+            const count = tasks.filter((task) => task.columnId === col.id).length;
+            const active = i === activeIdx;
+            return (
+              <button
+                key={col.id}
+                onClick={() => { setActiveIdx(i); scrollToIndex(i); }}
+                className={cn(
+                  "flex items-center gap-2 pl-4 pr-2 py-2 rounded-full border whitespace-nowrap transition-all active:scale-95 text-[11px] font-medium uppercase tracking-wider",
+                  active
+                    ? "bg-brand-accent text-white border-transparent shadow-brand-sm"
+                    : "bg-surface text-brand-muted border-brand-border/60"
+                )}
+              >
+                {translateColumnName(col.name)}
+                <span className={cn(
+                  "min-w-[20px] h-5 px-1.5 rounded-full text-[10px] font-semibold flex items-center justify-center",
+                  active ? "bg-white/25" : "bg-surface2 text-brand-muted/70"
+                )}>
+                  {count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      <DndContext
         sensors={sensors}
         collisionDetection={closestCenter}
         onDragStart={handleDragStart}
@@ -684,12 +705,10 @@ const KanbanBoard = memo(({
           )}
         >
           <SortableContext items={columns.map(c => c.id)} strategy={horizontalListSortingStrategy}>
-            {columns.map((column, idx) => (
-              <SortableColumn 
+            {columns.map((column) => (
+              <SortableColumn
                 key={column.id}
                 column={column}
-                idx={idx}
-                columnsCount={columns.length}
                 breakpoint={breakpoint}
                 boardColor={boardColor}
                 editingColumnId={editingColumnId}
@@ -706,7 +725,6 @@ const KanbanBoard = memo(({
                 translateColumnName={translateColumnName}
                 t={t}
                 inputRef={inputRef}
-                scrollToIndex={scrollToIndex}
                 selectedTaskIds={selectedTaskIds}
                 isBulkMode={isBulkMode}
                 onSelectTask={onSelectTask}
@@ -730,10 +748,8 @@ const KanbanBoard = memo(({
         }}>
           {activeId ? (
             <div className="w-[320px] opacity-80 pointer-events-none">
-              <SortableColumn 
+              <SortableColumn
                 column={columns.find(c => c.id === activeId)}
-                idx={columns.findIndex(c => c.id === activeId)}
-                columnsCount={columns.length}
                 breakpoint={breakpoint}
                 boardColor={boardColor}
                 editingColumnId={null}
@@ -750,7 +766,6 @@ const KanbanBoard = memo(({
                 translateColumnName={translateColumnName}
                 t={t}
                 inputRef={null}
-                scrollToIndex={scrollToIndex}
                 selectedTaskIds={selectedTaskIds}
                 isBulkMode={isBulkMode}
                 onSelectTask={onSelectTask}

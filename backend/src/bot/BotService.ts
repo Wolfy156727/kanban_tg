@@ -712,7 +712,12 @@ export class BotService {
       return;
     }
 
-    const missing = agent.missing_fields || [];
+    // A missing deadline/reminder time is never worth interrupting the user:
+    // the task is created right away and the time can be added by replying to
+    // the card. Only ask when the task itself (or the assignee) is unclear.
+    const missing = (agent.missing_fields || []).filter(
+      (f) => !/срок|время|времени|дат[аыу]|дедлайн|напомин|due|deadline|time|date|remind/i.test(f)
+    );
     if (missing.length > 0 && agent.clarification_question) {
       // Keep the draft (with the parsed agent result) so the user can answer
       // OR create the task as-is with one tap. Survives bot restarts.
@@ -766,7 +771,11 @@ export class BotService {
       data: { notifyState: { createdNotified: true, reminderSent: false, overdueNotified: false, doneNotified: false } },
     });
 
-    await ctx.reply('🚀 Задача создана и добавлена на канбан-доску!\n💡 Ответьте на карточку, чтобы поправить задачу («перенеси на завтра», «приоритет срочный»…).');
+    // The card itself is the confirmation — no extra "created" message.
+    // One contextual hint only when no time was recognised.
+    if (!task.dueAt && !task.reminderAt) {
+      await ctx.reply('🕒 Срок не указан. Если нужен — ответьте на карточку, например «завтра в 10», и я добавлю.');
+    }
   }
 
   /**
