@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  LayoutDashboard, ListTodo, Inbox, Settings, Plus, Search,
+  LayoutDashboard, ListTodo, Settings, Plus, Search,
   ChevronDown, ShieldAlert, LogIn, RefreshCcw, UserPlus,
   BarChart3, AlertCircle, Clock, User as UserIcon, Archive
 } from 'lucide-react';
@@ -11,7 +11,6 @@ import KanbanBoard from './components/KanbanBoard';
 import TaskListView from './components/TaskListView';
 import TaskDetails from './components/TaskDetails';
 import TeamManagement from './components/TeamManagement';
-import InboxView from './components/InboxView';
 import AnalyticsView from './components/AnalyticsView';
 import ArchiveView from './components/ArchiveView';
 import VoiceTaskButton from './components/VoiceTaskButton';
@@ -126,10 +125,10 @@ function App() {
             <div className="relative">
               <button onClick={() => setIsHeaderDropdownOpen(!isHeaderDropdownOpen)} className="flex items-center gap-3 active:scale-95 transition-all p-2 -ml-2 rounded-2xl hover:bg-surface2/50 group">
                 <div className="w-9 h-9 rounded-xl bg-brand-accent/10 flex items-center justify-center text-brand-accent shadow-sm group-hover:shadow-brand-sm transition-all">
-                  {activeTab === 'kanban' ? <LayoutDashboard size={20} /> : activeTab === 'list' ? <ListTodo size={20} /> : activeTab === 'analytics' ? <BarChart3 size={20} /> : activeTab === 'inbox' ? <Inbox size={20} /> : <Settings size={20} />}
+                  {activeTab === 'kanban' ? <LayoutDashboard size={20} /> : activeTab === 'list' ? <ListTodo size={20} /> : activeTab === 'analytics' ? <BarChart3 size={20} /> : activeTab === 'archive' ? <Archive size={20} /> : <Settings size={20} />}
                 </div>
                 <h2 className="text-sm font-medium tracking-widest uppercase text-brand-text">
-                  {activeTab === 'kanban' ? t('board') : activeTab === 'list' ? t('tasks') : activeTab === 'analytics' ? t('analytics') : activeTab === 'inbox' ? t('inbox') : t('settings')}
+                  {activeTab === 'kanban' ? t('board') : activeTab === 'list' ? t('tasks') : activeTab === 'analytics' ? t('analytics') : activeTab === 'archive' ? t('archive') : t('settings')}
                 </h2>
                 <ChevronDown size={14} className={cn("text-brand-muted/60 transition-transform duration-300", isHeaderDropdownOpen ? "rotate-180 text-brand-accent" : "")} />
               </button>
@@ -146,7 +145,7 @@ function App() {
                         { id: 'kanban', icon: LayoutDashboard, label: t('board') },
                         { id: 'list', icon: ListTodo, label: t('tasks') },
                         { id: 'analytics', icon: BarChart3, label: t('analytics') },
-                        { id: 'inbox', icon: Inbox, label: t('inbox') },
+                        { id: 'archive', icon: Archive, label: t('archive') },
                         { id: 'settings', icon: Settings, label: t('settings') }
                       ].map(item => (
                         <button key={item.id} onClick={() => { setActiveTab(item.id); setIsHeaderDropdownOpen(false); }} className={cn("w-full px-5 py-4 flex items-center gap-4 text-[11px] font-medium uppercase tracking-[0.15em] transition-all justify-start text-left rounded-2xl group", activeTab === item.id ? "bg-brand-accent text-white shadow-brand-md" : "text-brand-muted hover:bg-brand-accent/5 hover:text-brand-accent")}>
@@ -212,10 +211,6 @@ function App() {
                   showToast(t('board_switched'), 'success');
                 }}
               />}
-              {activeTab === 'inbox' && <InboxView token={token} onSelectTask={(id) => { 
-                const task = filteredTasks.find(t => t.id === id); 
-                if (task) fetchTaskContext(task); 
-              }} />}
               {activeTab === 'analytics' && <AnalyticsView tasks={filteredTasks} columns={columns} members={members} />}
               {activeTab === 'archive' && <ArchiveView token={token!} boardId={boardId} onSelectTask={fetchTaskContext} />}
             </>
@@ -243,7 +238,6 @@ function App() {
               <NavItem id="kanban" icon={LayoutDashboard} label={t('board')} activeTab={activeTab} setActiveTab={setActiveTab} breakpoint={breakpoint} />
               <NavItem id="list" icon={ListTodo} label={t('tasks')} activeTab={activeTab} setActiveTab={setActiveTab} breakpoint={breakpoint} />
               <NavItem id="analytics" icon={BarChart3} label={t('analytics')} activeTab={activeTab} setActiveTab={setActiveTab} breakpoint={breakpoint} />
-              <NavItem id="inbox" icon={Inbox} label={t('inbox')} hasBadge activeTab={activeTab} setActiveTab={setActiveTab} breakpoint={breakpoint} />
               <NavItem id="archive" icon={Archive} label={t('archive')} activeTab={activeTab} setActiveTab={setActiveTab} breakpoint={breakpoint} />
               <NavItem id="settings" icon={Settings} label={t('settings')} activeTab={activeTab} setActiveTab={setActiveTab} breakpoint={breakpoint} />
             </nav>

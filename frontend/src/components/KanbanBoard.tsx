@@ -37,6 +37,10 @@ function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
+// On touch devices HTML5 drag doesn't work and `draggable` + touch-action:none
+// only break scrolling that starts on a card — keep dragging for pointers.
+const isTouchDevice = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
+
 interface Task {
   id: string;
   title: string;
@@ -111,9 +115,9 @@ const TaskCard = memo(({
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       transition={{ duration: 0.2 }}
-      draggable={!isBulkMode}
-      onDragStart={(e: any) => onDragStart(e, task.id)} 
-      onDragEnd={(e: any) => onDragEnd(e)} 
+      draggable={!isBulkMode && !isTouchDevice}
+      onDragStart={(e: any) => onDragStart(e, task.id)}
+      onDragEnd={(e: any) => onDragEnd(e)}
       onClick={handleTaskClick}
       onContextMenu={(e) => {
         e.preventDefault();
@@ -124,7 +128,8 @@ const TaskCard = memo(({
         }
       }}
       className={cn(
-        "bg-surface p-5 rounded-[22px] border shadow-brand-sm active:scale-[0.98] transition-all cursor-pointer group relative flex flex-col gap-4 mb-4 select-none touch-none overflow-hidden",
+        "bg-surface p-5 rounded-[22px] border shadow-brand-sm active:scale-[0.98] transition-all cursor-pointer group relative flex flex-col gap-4 mb-4 select-none overflow-hidden",
+        !isTouchDevice && "touch-none",
         isSelected ? "border-brand-accent ring-2 ring-brand-accent/20" : "border-brand-border/60 hover:border-brand-accent/40"
       )}
     >

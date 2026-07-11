@@ -1,4 +1,4 @@
-import { LayoutDashboard, ListTodo, BarChart3, Inbox, Settings, Hash, Archive } from 'lucide-react';
+import { LayoutDashboard, ListTodo, BarChart3, Settings, Hash, Archive } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { NavItem } from './NavItem';
 
@@ -26,7 +26,6 @@ export const Sidebar = ({ activeTab, setActiveTab, breakpoint, user }: SidebarPr
         <NavItem id="kanban" icon={LayoutDashboard} label={t('board')} activeTab={activeTab} setActiveTab={setActiveTab} breakpoint={breakpoint} />
         <NavItem id="list" icon={ListTodo} label={t('tasks')} activeTab={activeTab} setActiveTab={setActiveTab} breakpoint={breakpoint} />
         <NavItem id="analytics" icon={BarChart3} label={t('analytics')} activeTab={activeTab} setActiveTab={setActiveTab} breakpoint={breakpoint} />
-        <NavItem id="inbox" icon={Inbox} label={t('inbox')} hasBadge activeTab={activeTab} setActiveTab={setActiveTab} breakpoint={breakpoint} />
         <NavItem id="archive" icon={Archive} label={t('archive')} activeTab={activeTab} setActiveTab={setActiveTab} breakpoint={breakpoint} />
         <NavItem id="settings" icon={Settings} label={t('settings')} activeTab={activeTab} setActiveTab={setActiveTab} breakpoint={breakpoint} />
       </nav>
