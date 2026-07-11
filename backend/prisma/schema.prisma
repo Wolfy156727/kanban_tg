@@ -335,6 +335,21 @@ model BotUserState {
   @@map("bot_user_states")
 }
 
+// Who may create tasks through the bot. Managed by admins right in the chat
+// (/allow, /deny, inline approval of access requests); BOT_ALLOWLIST env
+// remains as a fallback/override.
+model BotAccess {
+  userId    BigInt   @id // Telegram user id
+  status    String   @default("pending") // pending, allowed, denied
+  username  String?
+  firstName String?
+  addedBy   BigInt?  // admin who granted/denied
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("bot_access")
+}
+
 // Telegram update dedup: the same update_id must never create two tasks.
 model ProcessedUpdate {
   updateId  BigInt   @id

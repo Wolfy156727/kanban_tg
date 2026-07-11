@@ -283,14 +283,90 @@ export class BotService {
 
     this.bot.command(['today', 'plan'], (ctx) => this.sendToday(ctx));
 
-    this.bot.command('myid', (ctx) => {
-      const allowed = BotAccessService.isAllowed(ctx.from.id);
-      ctx.reply(
+    this.bot.command('myid', async (ctx) => {
+      const allowed = await BotAccessService.isAllowed(ctx.from.id);
+      await ctx.reply(
         `Ваш Telegram ID: ${ctx.from.id}\n` +
         (allowed
           ? '✅ Доступ к постановке задач голосом разрешён.'
           : '⛔ Доступ пока не выдан. Передайте этот ID администратору.')
       );
+    });
+
+    // ---- Admin: manage the focus-group allowlist right from the chat ----
+
+    const requireAdmin = async (ctx: any): Promise<boolean> => {
+      if (BotAccessService.isAdmin(ctx.from.id)) return true;
+      await ctx.reply('Эта команда доступна только администратору.');
+      return false;
+    };
+
+    this.bot.command('allow', async (ctx) => {
+      if (!(await requireAdmin(ctx))) return;
+      const arg = ctx.message.text.replace(/^\/allow(@\S+)?\s*/i, '').trim();
+      if (!/^\d{5,15}$/.test(arg)) {
+        await ctx.reply('Использование: /allow <Telegram ID>\nНапример: /allow 123456789');
+        return;
+      }
+      await BotAccessService.grant(arg, BigInt(ctx.from.id));
+      await ctx.reply(`✅ Доступ выдан пользователю ${arg}.`);
+      await this.bot.telegram.sendMessage(
+        arg,
+        '🎉 Вам открыт доступ к постановке задач!\nПросто отправьте голосовое сообщение — я превращу его в задачу на канбан-доске.'
+      ).catch(() => {});
+    });
+
+    this.bot.command('deny', async (ctx) => {
+      if (!(await requireAdmin(ctx))) return;
+      const arg = ctx.message.text.replace(/^\/deny(@\S+)?\s*/i, '').trim();
+      if (!/^\d{5,15}$/.test(arg)) {
+        await ctx.reply('Использование: /deny <Telegram ID>');
+        return;
+      }
+      await BotAccessService.deny(arg, BigInt(ctx.from.id));
+      await ctx.reply(`⛔ Доступ пользователя ${arg} отозван.`);
+    });
+
+    this.bot.command('users', async (ctx) => {
+      if (!(await requireAdmin(ctx))) return;
+      const rows = await BotAccessService.list();
+      if (rows.length === 0) {
+        await ctx.reply('Список пуст. Пользователи появятся здесь после первого запроса доступа или /allow.');
+        return;
+      }
+      const icon: Record<string, string> = { allowed: '✅', pending: '⏳', denied: '⛔' };
+      const lines = rows.map((r) => {
+        const name = [r.firstName, r.username ? `@${r.username}` : ''].filter(Boolean).join(' ');
+        return `${icon[r.status] || '❔'} <code>${r.userId}</code> ${escapeHtml(name)}`;
+      });
+      await ctx.reply(`👥 Доступ к боту:\n\n${lines.join('\n')}`, { parse_mode: 'HTML' });
+    });
+
+    // Inline approval buttons on access-request cards.
+    this.bot.action(/a=grant;u=(\d+)/, async (ctx: any) => {
+      if (!BotAccessService.isAdmin(ctx.from.id)) {
+        await ctx.answerCbQuery('Только для администратора');
+        return;
+      }
+      const targetId = ctx.match[1];
+      await BotAccessService.grant(targetId, BigInt(ctx.from.id));
+      await ctx.editMessageText(`✅ Доступ выдан пользователю ${targetId}.`).catch(() => {});
+      await ctx.answerCbQuery('Доступ выдан');
+      await this.bot.telegram.sendMessage(
+        targetId,
+        '🎉 Вам открыт доступ к постановке задач!\nПросто отправьте голосовое сообщение — я превращу его в задачу на канбан-доске.'
+      ).catch(() => {});
+    });
+
+    this.bot.action(/a=rej;u=(\d+)/, async (ctx: any) => {
+      if (!BotAccessService.isAdmin(ctx.from.id)) {
+        await ctx.answerCbQuery('Только для администратора');
+        return;
+      }
+      const targetId = ctx.match[1];
+      await BotAccessService.deny(targetId, BigInt(ctx.from.id));
+      await ctx.editMessageText(`⛔ Запрос пользователя ${targetId} отклонён.`).catch(() => {});
+      await ctx.answerCbQuery('Отклонено');
     });
   }
 
@@ -676,13 +752,34 @@ export class BotService {
     const userId = ctx.from.id;
     console.log(`[VOICE] start from ${userId}`);
 
-    // 1. Access control (§16, §25).
-    if (!BotAccessService.isAllowed(userId)) {
-      await ctx.reply(
-        'Ваш Telegram-аккаунт пока не подключён к канбан-доске. ' +
-        'Обратитесь к администратору для получения доступа.\n\n' +
-        `Ваш Telegram ID: ${userId}`
-      );
+    // 1. Access control (§16, §25). Unknown users file an access request that
+    // the admin approves with one tap — no server edits, no restarts.
+    if (!(await BotAccessService.isAllowed(userId))) {
+      const result = await BotAccessService.request(ctx.from);
+      if (result === 'created') {
+        await ctx.reply('👋 Запрос на доступ отправлен администратору. Я напишу, как только доступ откроют.');
+        const name = [ctx.from.first_name, ctx.from.username ? `@${ctx.from.username}` : ''].filter(Boolean).join(' ');
+        const admins = (process.env.BOT_ADMIN_IDS || '').split(/[,;\s]+/).filter(Boolean);
+        for (const adminId of admins) {
+          await this.bot.telegram.sendMessage(
+            adminId,
+            `🔑 <b>Запрос доступа к боту</b>\n\n👤 ${escapeHtml(name || 'Без имени')}\n<code>${userId}</code>`,
+            {
+              parse_mode: 'HTML',
+              reply_markup: {
+                inline_keyboard: [[
+                  { text: '✅ Разрешить', callback_data: `a=grant;u=${userId}` },
+                  { text: '✖️ Отклонить', callback_data: `a=rej;u=${userId}` },
+                ]],
+              },
+            }
+          ).catch(() => {});
+        }
+      } else if (result === 'pending') {
+        await ctx.reply('⏳ Ваш запрос уже у администратора — ожидайте подтверждения.');
+      } else {
+        await ctx.reply('⛔ Доступ не выдан. Обратитесь к администратору.\n\nВаш Telegram ID: ' + userId);
+      }
       return;
     }
 
