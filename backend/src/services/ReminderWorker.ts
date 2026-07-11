@@ -150,10 +150,35 @@ export class ReminderWorker {
     }
   }
 
+  /** Move tasks to the archive one week after they were completed. */
+  async checkAutoArchive() {
+    // Backfill: tasks finished before completedAt existed start their 7-day
+    // countdown from now (a week of grace before they move to the archive).
+    await prisma.task.updateMany({
+      where: { completedAt: null, isDeleted: false, isArchived: false, column: { isDone: true } },
+      data: { completedAt: new Date() },
+    } as any).catch(() => {});
+
+    const weekAgo = new Date(Date.now() - 7 * 24 * 3600_000);
+    const result = await prisma.task.updateMany({
+      where: {
+        isArchived: false,
+        isDeleted: false,
+        completedAt: { lt: weekAgo },
+        column: { isDone: true }, // still in a done column (not reopened)
+      },
+      data: { isArchived: true },
+    });
+    if (result.count > 0) {
+      console.log(`[ReminderWorker] auto-archived ${result.count} task(s) completed >7d ago`);
+    }
+  }
+
   start() {
     const tick = () => {
       this.checkReminders().catch((e) => console.error('[ReminderWorker] checkReminders failed:', e));
       this.checkOverdue().catch((e) => console.error('[ReminderWorker] checkOverdue failed:', e));
+      this.checkAutoArchive().catch((e) => console.error('[ReminderWorker] checkAutoArchive failed:', e));
     };
     tick(); // run immediately on startup
     setInterval(tick, 30000); // then every 30s

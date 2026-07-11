@@ -141,6 +141,7 @@ model Task {
   reminderAt     DateTime?     // explicit reminder time requested by the user
   notifyState    Json?         // { createdNotified, reminderSent, overdueNotified, doneNotified }
   overdueNotifiedAt DateTime?  // when the author was notified the task is overdue (SQL-filterable)
+  completedAt    DateTime?     // when the task entered a "done" column; drives auto-archive
   agentMeta      Json?         // structured result returned by the Mistral agent
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt

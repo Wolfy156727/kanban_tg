@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
-import { 
-  LayoutDashboard, ListTodo, Inbox, Settings, Plus, Search, 
-  ChevronDown, ShieldAlert, LogIn, RefreshCcw, UserPlus, 
-  BarChart3, AlertCircle, Clock, User as UserIcon
+import {
+  LayoutDashboard, ListTodo, Inbox, Settings, Plus, Search,
+  ChevronDown, ShieldAlert, LogIn, RefreshCcw, UserPlus,
+  BarChart3, AlertCircle, Clock, User as UserIcon, Archive
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
@@ -13,6 +13,7 @@ import TaskDetails from './components/TaskDetails';
 import TeamManagement from './components/TeamManagement';
 import InboxView from './components/InboxView';
 import AnalyticsView from './components/AnalyticsView';
+import ArchiveView from './components/ArchiveView';
 import LanguageSwitcher from './components/LanguageSwitcher';
 import { DialogContainer, showCustomPrompt } from './components/Dialogs';
 import { LoadingScreen } from './components/LoadingScreen';
@@ -213,6 +214,7 @@ function App() {
                 if (task) fetchTaskContext(task); 
               }} />}
               {activeTab === 'analytics' && <AnalyticsView tasks={filteredTasks} columns={columns} members={members} />}
+              {activeTab === 'archive' && <ArchiveView token={token!} boardId={boardId} onSelectTask={fetchTaskContext} />}
             </>
           ) : (
             <div className="max-w-md mx-auto mt-24 text-center p-12 bg-surface rounded-[40px] shadow-brand-2xl border border-brand-border/40 animate-in fade-in slide-in-from-bottom-8 duration-700">
@@ -231,6 +233,7 @@ function App() {
               <NavItem id="list" icon={ListTodo} label={t('tasks')} activeTab={activeTab} setActiveTab={setActiveTab} breakpoint={breakpoint} />
               <NavItem id="analytics" icon={BarChart3} label={t('analytics')} activeTab={activeTab} setActiveTab={setActiveTab} breakpoint={breakpoint} />
               <NavItem id="inbox" icon={Inbox} label={t('inbox')} hasBadge activeTab={activeTab} setActiveTab={setActiveTab} breakpoint={breakpoint} />
+              <NavItem id="archive" icon={Archive} label={t('archive')} activeTab={activeTab} setActiveTab={setActiveTab} breakpoint={breakpoint} />
               <NavItem id="settings" icon={Settings} label={t('settings')} activeTab={activeTab} setActiveTab={setActiveTab} breakpoint={breakpoint} />
             </nav>
           </>

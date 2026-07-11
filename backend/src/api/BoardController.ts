@@ -90,12 +90,25 @@ export class BoardController {
     try {
       const { id } = req.params;
       if (!(await requireBoardAccess(req, res, id as string))) return;
-      const tasks = await (prisma.task as any).findMany({
-        where: { boardId: id, isArchived: true, isDeleted: false },
-        include: { column: true }
-      });
 
-      res.json(serializeData(tasks));
+      // Pagination: ?limit=10|20|50|100 (&offset=N). limit=all (or absent)
+      // returns everything, keeping older clients working.
+      const rawLimit = String(req.query.limit ?? 'all');
+      const limit = rawLimit === 'all' ? undefined : Math.max(1, Math.min(parseInt(rawLimit, 10) || 20, 500));
+      const offset = Math.max(0, parseInt(String(req.query.offset ?? '0'), 10) || 0);
+
+      const where = { boardId: id, isArchived: true, isDeleted: false };
+      const [tasks, total] = await Promise.all([
+        (prisma.task as any).findMany({
+          where,
+          include: { column: true, assignee: { select: { id: true, username: true, firstName: true } } },
+          orderBy: { updatedAt: 'desc' },
+          ...(limit !== undefined ? { take: limit, skip: offset } : {}),
+        }),
+        (prisma.task as any).count({ where }),
+      ]);
+
+      res.json(serializeData({ tasks, total }));
     } catch (error) {
       console.error('Failed to fetch archive:', error);
       res.status(500).json({ error: 'Failed to fetch archive' });

@@ -287,7 +287,10 @@ const TeamManagement = ({ token, user, onBoardColorChange, onBoardSwitch }: { to
     setLoadingArchive(true);
     try {
       const response = await fetch(`${API_BASE_URL}/boards/${boardId}/archive`, { headers: { 'Authorization': `Bearer ${token}` } });
-      if (response.ok) setArchiveData(await response.json());
+      if (response.ok) {
+        const data = await response.json();
+        setArchiveData(Array.isArray(data) ? data : data.tasks);
+      }
     } catch (err) { console.error(err); }
     finally { setLoadingArchive(false); }
   };

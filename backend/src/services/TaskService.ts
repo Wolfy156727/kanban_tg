@@ -109,11 +109,21 @@ export class TaskService {
   }
 
   static async updateTask(taskId: string, data: any, actorUserId?: bigint) {
-    const oldTask = await prisma.task.findUnique({ 
+    const oldTask = await prisma.task.findUnique({
       where: { id: taskId },
       include: { column: true, assignee: true }
     });
     if (!oldTask) throw new Error('Task not found');
+
+    // Track when the task enters/leaves a done column — auto-archive runs
+    // one week after completedAt.
+    if (data.columnId && data.columnId !== oldTask.columnId) {
+      const newColumn = await prisma.column.findUnique({ where: { id: data.columnId } });
+      if (newColumn) {
+        if (newColumn.isDone && !oldTask.column.isDone) data.completedAt = new Date();
+        else if (!newColumn.isDone) data.completedAt = null;
+      }
+    }
 
     const task = await prisma.task.update({
       where: { id: taskId },
