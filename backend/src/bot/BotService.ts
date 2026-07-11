@@ -9,7 +9,7 @@ import { BotStateService } from '../services/BotStateService';
 import { AuditService } from '../services/AuditService';
 import { AuthService } from '../services/AuthService';
 import prisma from '../utils/prisma';
-import { renderTaskCardText, getTaskCardButtons, getVoiceTaskCardButtons } from '../utils/renderTaskCard';
+import { renderTaskCardText, getTaskCardButtons, getVoiceTaskCardButtons, escapeHtml } from '../utils/renderTaskCard';
 import { parseDurationToMs, humanizeMs } from '../utils/duration';
 import { resolveUserTz, resolveTzInput, parseLocalDateTime, nowStringInTz, todayRange, formatTimeInTz } from '../utils/tz';
 
@@ -197,6 +197,7 @@ export class BotService {
 
             // 4. Create Task Message for current chat
             const taskMsg = await ctx.reply(renderTaskCardText(task as any), {
+              parse_mode: 'HTML',
               reply_markup: getTaskCardButtons(task.id, task.version)
             });
 
@@ -745,14 +746,20 @@ export class BotService {
       return;
     }
 
-    await this.processTranscript(ctx, transcript);
+    await this.processTranscript(ctx, transcript, status.message_id);
   }
 
-  private async processTranscript(ctx: any, transcript: string) {
+  private async processTranscript(ctx: any, transcript: string, statusMsgId?: number) {
     await ctx.sendChatAction('typing');
 
     const userId = BigInt(ctx.from.id);
     const tz = await this.userTz(userId);
+
+    // With a status message we edit it in place; otherwise fall back to reply.
+    const respond = (text: string, extra: any = {}) =>
+      statusMsgId
+        ? ctx.telegram.editMessageText(ctx.chat.id, statusMsgId, undefined, text, extra).catch(() => ctx.reply(text, extra))
+        : ctx.reply(text, extra);
 
     let agent;
     try {
@@ -764,13 +771,13 @@ export class BotService {
       });
     } catch (err) {
       console.error('[VOICE] analysis error:', err);
-      await ctx.reply('Не удалось разобрать задачу. Попробуйте сформулировать иначе.');
+      await respond('Не удалось разобрать задачу. Попробуйте сформулировать иначе.');
       return;
     }
 
     if (!agent.is_task) {
       await BotStateService.clear(userId);
-      await ctx.reply(`🤔 Не похоже на задачу.${agent.reason ? ' ' + agent.reason : ''}`);
+      await respond(`🤔 Не похоже на задачу.${agent.reason ? ' ' + agent.reason : ''}`);
       return;
     }
 
@@ -784,25 +791,30 @@ export class BotService {
       // Keep the draft (with the parsed agent result) so the user can answer
       // OR create the task as-is with one tap. Survives bot restarts.
       await BotStateService.setPendingDraft(userId, transcript, agent);
-      await ctx.reply(
-        `📋 Я понял задачу: ${agent.task_title || '…'}\n\n` +
-        `❓ ${agent.clarification_question}\n\n` +
-        'Ответьте сообщением — или создайте задачу без уточнений.',
-        Markup.inlineKeyboard([
-          [Markup.button.callback('✅ Создать как есть', 'a=dcr')],
-          [Markup.button.callback('❌ Отменить', 'a=dcl')],
-        ])
+      await respond(
+        `📝 <b>${escapeHtml(agent.task_title || '…')}</b>\n\n` +
+        `❓ ${escapeHtml(agent.clarification_question)}\n\n` +
+        '<i>Ответьте сообщением — или создайте задачу без уточнений.</i>',
+        {
+          parse_mode: 'HTML',
+          reply_markup: {
+            inline_keyboard: [
+              [{ text: '✅ Создать как есть', callback_data: 'a=dcr' }],
+              [{ text: '✖️ Отменить', callback_data: 'a=dcl' }],
+            ],
+          },
+        }
       );
       return;
     }
 
     // Enough data -> create the task.
     await BotStateService.clear(userId);
-    await this.createTaskFromAgentAndReply(ctx, agent, transcript);
+    await this.createTaskFromAgentAndReply(ctx, agent, transcript, statusMsgId);
   }
 
   /** Create a task from an agent result and post the interactive card. */
-  private async createTaskFromAgentAndReply(ctx: any, agent: AgentResult, transcript: string) {
+  private async createTaskFromAgentAndReply(ctx: any, agent: AgentResult, transcript: string, statusMsgId?: number) {
     const tz = await this.userTz(ctx.from.id);
     let created;
     try {
@@ -814,9 +826,24 @@ export class BotService {
     }
 
     const task = created.task;
-    const card = await ctx.reply(renderTaskCardText(task, tz), {
+
+    // The card IS the confirmation. A single italic hint rides inside it when
+    // no time was recognised — it disappears with the first card re-render.
+    let cardText = renderTaskCardText(task, tz);
+    if (!task.dueAt && !task.reminderAt) {
+      cardText += '\n\n<i>💡 Срок не указан. Ответьте на карточку («завтра в 10») — добавлю.</i>';
+    }
+
+    const card = await ctx.reply(cardText, {
+      parse_mode: 'HTML',
       reply_markup: getVoiceTaskCardButtons(task.id, task.version),
     });
+
+    // The in-place status message has served its purpose — the chat keeps
+    // only the voice note and the card.
+    if (statusMsgId) {
+      await ctx.telegram.deleteMessage(ctx.chat.id, statusMsgId).catch(() => {});
+    }
 
     await prisma.taskMessage.create({
       data: {
@@ -832,12 +859,6 @@ export class BotService {
       where: { id: task.id },
       data: { notifyState: { createdNotified: true, reminderSent: false, overdueNotified: false, doneNotified: false } },
     });
-
-    // The card itself is the confirmation — no extra "created" message.
-    // One contextual hint only when no time was recognised.
-    if (!task.dueAt && !task.reminderAt) {
-      await ctx.reply('🕒 Срок не указан. Если нужен — ответьте на карточку, например «завтра в 10», и я добавлю.');
-    }
   }
 
   /**

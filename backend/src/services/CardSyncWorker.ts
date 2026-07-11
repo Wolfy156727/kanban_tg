@@ -62,7 +62,8 @@ export class CardSyncWorker {
                 select: {
                   id: true,
                   username: true,
-                  firstName: true
+                  firstName: true,
+                  tz: true
                 }
               },
               column: {
@@ -80,7 +81,8 @@ export class CardSyncWorker {
         if (task) {
           // 1. Sync existing task cards in chats
           if (['task.created', 'task.updated', 'task.deleted', 'task.status_changed', 'task.assigned', 'task.unassigned'].includes(event.type)) {
-            const text = renderTaskCardText(task as any);
+            // Cards live in the author's private chat — render in their timezone.
+            const text = renderTaskCardText(task as any, task.author?.tz || undefined);
             const buttons = task.source === 'telegram_voice'
               ? getVoiceTaskCardButtons(task.id, task.version)
               : getTaskCardButtons(task.id, task.version);
@@ -93,7 +95,7 @@ export class CardSyncWorker {
                     msg.botMessageId,
                     undefined,
                     text,
-                    { reply_markup: buttons as any }
+                    { parse_mode: 'HTML', reply_markup: buttons as any }
                   );
                 } catch (err: any) {
                   if (err.description?.includes('message to edit not found') || err.description?.includes('bot was blocked')) {
