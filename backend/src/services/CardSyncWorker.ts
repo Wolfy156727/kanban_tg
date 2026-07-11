@@ -1,6 +1,9 @@
 import prisma from '../utils/prisma';
 import { Telegraf } from 'telegraf';
 import { renderTaskCardText, getTaskCardButtons, getVoiceTaskCardButtons } from '../utils/renderTaskCard';
+import { WebPushService } from './WebPushService';
+
+const MINI_APP_URL = process.env.MINI_APP_URL || '';
 
 export class CardSyncWorker {
   private bot: Telegraf;
@@ -110,15 +113,24 @@ export class CardSyncWorker {
           const authorUserId = task.authorUserId?.toString();
           const assigneeUserId = task.assigneeUserId?.toString();
 
-          // Helper to send to multiple people excluding actor
+          // Helper to send to multiple people excluding actor.
+          // Every Telegram notification is mirrored to the installed PWA
+          // via Web Push, so app users get it without opening the bot chat.
           const notify = async (userIds: (string | undefined)[], text: string) => {
             const uniqueUsers = [...new Set(userIds.filter(id => id && id !== actorUserId))];
+            const plain = text.replace(/\*/g, '');
             for (const uid of uniqueUsers) {
               try {
                 await this.bot.telegram.sendMessage(uid!, text, { parse_mode: 'Markdown' });
               } catch (err) {
                 console.error(`Failed to notify user ${uid}:`, err);
               }
+              await WebPushService.sendToUser(BigInt(uid!), {
+                title: '📋 Задачи',
+                body: plain,
+                url: MINI_APP_URL,
+                tag: `event-${task.id}`,
+              }).catch(() => {});
             }
           };
 
