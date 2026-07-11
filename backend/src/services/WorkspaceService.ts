@@ -26,11 +26,12 @@ export class WorkspaceService {
       update: {}
     });
 
-    // 4. Create workspace
+    // 4. Create workspace (owner is always a member — guards rely on it)
     const workspace = await prisma.workspace.create({
       data: {
         name: chatTitle || `Workspace ${chatId}`,
         ownerUserId: ownerUserId,
+        members: { create: { userId: ownerUserId, role: 'Owner' } },
       }
     });
 
@@ -83,11 +84,12 @@ export class WorkspaceService {
       update: { firstName: firstName }
     });
 
-    // 3. Create workspace
+    // 3. Create workspace (owner is always a member — guards rely on it)
     const newWorkspace = await prisma.workspace.create({
       data: {
         name: `${firstName || 'Personal'}'s Workspace`,
         ownerUserId: userId,
+        members: { create: { userId, role: 'Owner' } },
       }
     });
 

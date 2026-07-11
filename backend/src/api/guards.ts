@@ -24,8 +24,18 @@ export async function getMembership(userId: bigint, workspaceId: string) {
   const member = await prisma.workspaceMember.findUnique({
     where: { workspaceId_userId: { workspaceId, userId } },
   });
-  if (!member || member.isActive === false) return null;
-  return member;
+  if (member && member.isActive !== false) return member;
+
+  // Personal/chat workspaces created before membership rows existed have an
+  // owner but no WorkspaceMember record — the owner is always a member.
+  const workspace = await prisma.workspace.findUnique({
+    where: { id: workspaceId },
+    select: { ownerUserId: true },
+  });
+  if (workspace && workspace.ownerUserId === userId) {
+    return { workspaceId, userId, role: 'Owner', isActive: true, joinedAt: new Date() };
+  }
+  return null;
 }
 
 /** Membership in a workspace; sends 403 and returns null when absent. */
