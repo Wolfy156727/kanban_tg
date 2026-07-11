@@ -1,7 +1,0 @@
-version: "2"
-authtoken: 39hs5owjYciDcWTBHlRgpPxb2Yc_3MpwsmAXy99ZVt5EP1zbB
-tunnels:
-  unified:
-    proto: http
-    addr: 127.0.0.1:3001
-    domain: sanora-scapose-incommodiously.ngrok-free.dev

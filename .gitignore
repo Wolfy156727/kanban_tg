@@ -10,6 +10,8 @@ deploy_log.txt
 deploy_new_log.txt
 temp.env
 temp_nginx.conf
+deploy/backend/server.env
+scripts/
 backend/node_modules/
 frontend/node_modules/
 backend/dist/
