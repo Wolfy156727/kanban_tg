@@ -76,19 +76,14 @@ export function renderReminderText(task: RenderableTask, tz?: string): string {
 }
 
 export function getTaskCardButtons(taskId: string, version: number) {
+  // Only actions that actually have handlers — a button that does nothing
+  // is worse than no button.
   return {
     inline_keyboard: [
       [
         { text: '✅ Готово', callback_data: `a=sd;t=${taskId};v=${version}` },
         { text: '🔄 В работу', callback_data: `a=si;t=${taskId};v=${version}` },
-        { text: '🕒 Дедлайн', callback_data: `a=dd;t=${taskId}` },
-        { text: '⋯ Ещё', callback_data: `a=more;t=${taskId}` },
-      ],
-      [
         { text: '👤 Назначить', callback_data: `a=ad;t=${taskId}` },
-        { text: '💬 Коммент', callback_data: `a=cm;t=${taskId}` },
-        { text: '🧩 Канбан', callback_data: `a=kb;t=${taskId}` },
-        { text: '🔗 Кросс-чат', callback_data: `a=xc;t=${taskId}` },
       ],
     ],
   };
@@ -102,6 +97,9 @@ export function getVoiceTaskCardButtons(taskId: string, version: number) {
     [
       { text: '✅ Выполнено', callback_data: `a=sd;t=${taskId};v=${version}` },
       { text: '⏰ Отложить', callback_data: `a=sn;t=${taskId}` },
+    ],
+    [
+      { text: '💬 Уточнить', callback_data: `a=clr;t=${taskId}` },
       { text: '❌ Отменить', callback_data: `a=cnl;t=${taskId}` },
     ],
   ];

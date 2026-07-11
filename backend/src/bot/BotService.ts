@@ -35,8 +35,9 @@ export class BotService {
   private async setupMenu() {
     try {
       await this.bot.telegram.setMyCommands([
-        { command: 'start', description: 'Запустить бота' },
+        { command: 'start', description: 'Главное меню' },
         { command: 'today', description: 'Задачи на сегодня' },
+        { command: 'help', description: 'Как пользоваться ботом' },
         { command: 'tz', description: 'Мой часовой пояс' },
         { command: 'app', description: 'Установить приложение на телефон' },
         { command: 'myid', description: 'Показать мой Telegram ID' }
@@ -224,19 +225,20 @@ export class BotService {
 
   private setupCommands() {
     this.bot.start(async (ctx) => {
-      const miniAppUrl = process.env.MINI_APP_URL || '';
-      await ctx.reply(
-        'Доброго дня!\n' +
-        'Я TG-Task Bot — Ваш персональный менеджер задач в Telegram.\n' +
-        'Я помогаю не только вести личные задачи, но и организовывать работу команды: роли, доступы, совместные проекты и контроль исполнения.\n\n' +
-        '📋 Полное управление задачами и канбан-доской доступно в нашем приложении.',
-        Markup.inlineKeyboard([
-          [Markup.button.webApp('🚀 Открыть доску', miniAppUrl)]
-        ])
-      );
       await WorkspaceService.getOrCreateWorkspaceForChat(BigInt(ctx.chat.id), BigInt(ctx.from.id), (ctx.chat as any).title || 'Personal');
+      const name = ctx.from.first_name || ctx.from.username || '';
+      await ctx.reply(
+        `👋 Привет${name ? ', ' + name : ''}!\n\n` +
+        'Я превращаю голосовые сообщения в задачи на канбан-доске.\n\n' +
+        '🎙 <b>Просто отправьте голосовое</b> — например:\n' +
+        '<i>«Напомни завтра в 10 позвонить Ивану»</i>\n' +
+        '<i>«Оплатить налоги до пятницы, это срочно»</i>\n\n' +
+        '✏️ Нужно поправить задачу? Ответьте (reply) на её карточку:\n' +
+        '<i>«перенеси на понедельник», «приоритет срочный», «выполнено»</i>',
+        { parse_mode: 'HTML', ...Markup.inlineKeyboard(this.mainMenuButtons(ctx)) }
+      );
     });
-    
+
     this.bot.command('board', (ctx) => {
       const miniAppUrl = process.env.MINI_APP_URL || '';
       ctx.reply('Управление задачами в приложении:', Markup.inlineKeyboard([
@@ -244,56 +246,21 @@ export class BotService {
       ]));
     });
 
-    this.bot.command('help', (ctx) => {
-      ctx.reply(
-        'Доступные команды:\n' +
-        '/start - Запустить бота и открыть приложение\n' +
-        '/today - Задачи на сегодня по времени\n' +
-        '/app - Установить приложение на телефон\n' +
-        '/myid - Показать ваш Telegram ID\n\n' +
-        '🎙 Отправьте голосовое сообщение, чтобы быстро поставить задачу.'
-      );
-    });
+    this.bot.command('help', (ctx) => this.sendHelp(ctx));
 
-    this.bot.command('app', async (ctx) => {
-      try {
-        await prisma.user.upsert({
-          where: { id: BigInt(ctx.from.id) },
-          create: { id: BigInt(ctx.from.id), username: ctx.from.username, firstName: ctx.from.first_name },
-          update: { username: ctx.from.username, firstName: ctx.from.first_name },
-        });
-        // Long-lived token so the installed PWA keeps working (the launch URL
-        // carries the token; iOS PWA storage is isolated from Safari).
-        const token = AuthService.generateToken({ id: ctx.from.id.toString(), username: ctx.from.username }, '60d');
-        const base = (process.env.MINI_APP_URL || '').replace(/\/$/, '');
-        const link = `${base}/?token=${token}`;
-        // Plain text (no parse_mode): the JWT contains "_" which breaks Markdown parsing.
-        await ctx.reply(
-          '📲 Установка приложения на телефон:\n\n' +
-          '1) Откройте ссылку ниже в Safari (iPhone) или Chrome (Android).\n' +
-          '2) Дождитесь, пока загрузится доска.\n' +
-          '3) «Поделиться» → «На экран «Домой»».\n' +
-          '4) Запустите с домашнего экрана и включите уведомления.\n\n' +
-          'Ссылка авторизует автоматически:\n' +
-          link
-        );
-      } catch (err) {
-        console.error('/app link error:', err);
-        await ctx.reply('Не удалось сформировать ссылку. Попробуйте позже.');
-      }
-    });
+    // Main-menu buttons under /start.
+    this.bot.action('m=today', async (ctx: any) => { await ctx.answerCbQuery(); await this.sendToday(ctx); });
+    this.bot.action('m=tz', async (ctx: any) => { await ctx.answerCbQuery(); await this.sendTzInfo(ctx); });
+    this.bot.action('m=app', async (ctx: any) => { await ctx.answerCbQuery(); await this.sendAppLink(ctx); });
+    this.bot.action('m=help', async (ctx: any) => { await ctx.answerCbQuery(); await this.sendHelp(ctx); });
+
+    this.bot.command('app', (ctx) => this.sendAppLink(ctx));
 
     this.bot.command('tz', async (ctx) => {
       try {
         const arg = ctx.message.text.replace(/^\/tz(@\S+)?\s*/i, '').trim();
         if (!arg) {
-          const tz = await this.userTz(ctx.from.id);
-          await ctx.reply(
-            `🕒 Ваш часовой пояс: ${tz}\n` +
-            `Сейчас у вас: ${formatTimeInTz(new Date(), tz)}\n\n` +
-            'Изменить: отправьте /tz и город или пояс, например:\n' +
-            '/tz Москва\n/tz Екатеринбург\n/tz Europe/Moscow\n/tz +3'
-          );
+          await this.sendTzInfo(ctx);
           return;
         }
         const resolved = resolveTzInput(arg);
@@ -313,44 +280,7 @@ export class BotService {
       }
     });
 
-    this.bot.command(['today', 'plan'], async (ctx) => {
-      try {
-        const userId = BigInt(ctx.from.id);
-        const tz = await this.userTz(ctx.from.id);
-        const { start, end } = todayRange(tz);
-
-        const tasks: any[] = await prisma.task.findMany({
-          where: {
-            assigneeUserId: userId,
-            isDeleted: false,
-            isArchived: false,
-            column: { isDone: false },
-            OR: [
-              { dueAt: { gte: start, lte: end } },
-              { reminderAt: { gte: start, lte: end } },
-            ],
-          },
-          include: { column: true },
-        });
-
-        if (tasks.length === 0) {
-          await ctx.reply('🗓 На сегодня задач нет 👍');
-          return;
-        }
-
-        const timeOf = (t: any) => t.dueAt || t.reminderAt;
-        tasks.sort((a, b) => new Date(timeOf(a)).getTime() - new Date(timeOf(b)).getTime());
-
-        const fmtTime = (d: any) => formatTimeInTz(d, tz);
-        const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-        const lines = tasks.map((t) => `⏰ ${fmtTime(timeOf(t))} — <b>${esc(t.title)}</b>`);
-
-        await ctx.reply(`🗓 Задачи на сегодня (${tasks.length}):\n\n${lines.join('\n')}`, { parse_mode: 'HTML' });
-      } catch (err) {
-        console.error('/today error:', err);
-        await ctx.reply('Не удалось получить список задач на сегодня.');
-      }
-    });
+    this.bot.command(['today', 'plan'], (ctx) => this.sendToday(ctx));
 
     this.bot.command('myid', (ctx) => {
       const allowed = BotAccessService.isAllowed(ctx.from.id);
@@ -361,6 +291,122 @@ export class BotService {
           : '⛔ Доступ пока не выдан. Передайте этот ID администратору.')
       );
     });
+  }
+
+  // ---- Main menu & command bodies (shared by commands and menu buttons) -----
+
+  /** Inline navigation hub shown under /start. */
+  private mainMenuButtons(ctx: any) {
+    const miniAppUrl = process.env.MINI_APP_URL || '';
+    const rows: any[] = [];
+    // web_app buttons are only allowed in private chats.
+    if (miniAppUrl && ctx.chat?.type === 'private') {
+      rows.push([Markup.button.webApp('🚀 Открыть доску', miniAppUrl)]);
+    }
+    rows.push([
+      Markup.button.callback('🗓 Сегодня', 'm=today'),
+      Markup.button.callback('⏰ Часовой пояс', 'm=tz'),
+    ]);
+    rows.push([
+      Markup.button.callback('📲 На телефон', 'm=app'),
+      Markup.button.callback('❓ Как пользоваться', 'm=help'),
+    ]);
+    return rows;
+  }
+
+  private async sendHelp(ctx: any) {
+    await ctx.reply(
+      '🎙 <b>Голосом</b>\n' +
+      '— Отправьте голосовое — создам задачу на доске\n' +
+      '— «напомни через час…», «завтра в 10…», «до пятницы…» — пойму срок\n' +
+      '— «поставь Ивану…» — сохраню как поручение\n\n' +
+      '✏️ <b>Правка задачи</b>\n' +
+      'Ответьте (reply) на карточку задачи голосом или текстом:\n' +
+      '«перенеси на понедельник», «приоритет срочный», «добавь: позвонить сначала в офис», «выполнено»\n\n' +
+      '⌨️ <b>Команды</b>\n' +
+      '/today — задачи на сегодня\n' +
+      '/tz — часовой пояс (важно для напоминаний)\n' +
+      '/app — установить приложение на телефон\n' +
+      '/myid — ваш Telegram ID',
+      { parse_mode: 'HTML' }
+    );
+  }
+
+  private async sendToday(ctx: any) {
+    try {
+      const userId = BigInt(ctx.from.id);
+      const tz = await this.userTz(ctx.from.id);
+      const { start, end } = todayRange(tz);
+
+      const tasks: any[] = await prisma.task.findMany({
+        where: {
+          assigneeUserId: userId,
+          isDeleted: false,
+          isArchived: false,
+          column: { isDone: false },
+          OR: [
+            { dueAt: { gte: start, lte: end } },
+            { reminderAt: { gte: start, lte: end } },
+          ],
+        },
+        include: { column: true },
+      });
+
+      if (tasks.length === 0) {
+        await ctx.reply('🗓 На сегодня задач нет 👍');
+        return;
+      }
+
+      const timeOf = (t: any) => t.dueAt || t.reminderAt;
+      tasks.sort((a, b) => new Date(timeOf(a)).getTime() - new Date(timeOf(b)).getTime());
+
+      const fmtTime = (d: any) => formatTimeInTz(d, tz);
+      const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      const lines = tasks.map((t) => `⏰ ${fmtTime(timeOf(t))} — <b>${esc(t.title)}</b>`);
+
+      await ctx.reply(`🗓 Задачи на сегодня (${tasks.length}):\n\n${lines.join('\n')}`, { parse_mode: 'HTML' });
+    } catch (err) {
+      console.error('/today error:', err);
+      await ctx.reply('Не удалось получить список задач на сегодня.');
+    }
+  }
+
+  private async sendTzInfo(ctx: any) {
+    const tz = await this.userTz(ctx.from.id);
+    await ctx.reply(
+      `🕒 Ваш часовой пояс: ${tz}\n` +
+      `Сейчас у вас: ${formatTimeInTz(new Date(), tz)}\n\n` +
+      'Изменить: отправьте /tz и город или пояс, например:\n' +
+      '/tz Москва\n/tz Екатеринбург\n/tz Europe/Moscow\n/tz +3'
+    );
+  }
+
+  private async sendAppLink(ctx: any) {
+    try {
+      await prisma.user.upsert({
+        where: { id: BigInt(ctx.from.id) },
+        create: { id: BigInt(ctx.from.id), username: ctx.from.username, firstName: ctx.from.first_name },
+        update: { username: ctx.from.username, firstName: ctx.from.first_name },
+      });
+      // Long-lived token so the installed PWA keeps working (the launch URL
+      // carries the token; iOS PWA storage is isolated from Safari).
+      const token = AuthService.generateToken({ id: ctx.from.id.toString(), username: ctx.from.username }, '60d');
+      const base = (process.env.MINI_APP_URL || '').replace(/\/$/, '');
+      const link = `${base}/?token=${token}`;
+      // Plain text (no parse_mode): the JWT contains "_" which breaks Markdown parsing.
+      await ctx.reply(
+        '📲 Установка приложения на телефон:\n\n' +
+        '1) Откройте ссылку ниже в Safari (iPhone) или Chrome (Android).\n' +
+        '2) Дождитесь, пока загрузится доска.\n' +
+        '3) «Поделиться» → «На экран «Домой»».\n' +
+        '4) Запустите с домашнего экрана и включите уведомления.\n\n' +
+        'Ссылка авторизует автоматически:\n' +
+        link
+      );
+    } catch (err) {
+      console.error('/app link error:', err);
+      await ctx.reply('Не удалось сформировать ссылку. Попробуйте позже.');
+    }
   }
 
   private setupCallbackHandlers() {
@@ -602,8 +648,20 @@ export class BotService {
       await ctx.reply('💬 Напишите уточнение по задаче — я добавлю его в комментарии.');
     });
 
-    // Cancel (Отменить) -> remove the task and its reminders.
+    // Cancel (Отменить) -> ask for confirmation first (it deletes the task).
     this.bot.action(/a=cnl;t=(.*)/, async (ctx: any) => {
+      const taskId = ctx.match[1];
+      await ctx.editMessageReplyMarkup({
+        inline_keyboard: [
+          [{ text: '🗑 Да, удалить задачу', callback_data: `a=cnc;t=${taskId}` }],
+          [{ text: '↩️ Нет, оставить', callback_data: `a=snb;t=${taskId}` }],
+        ],
+      }).catch(() => {});
+      await ctx.answerCbQuery();
+    });
+
+    // Cancel confirmed -> remove the task and its reminders.
+    this.bot.action(/a=cnc;t=(.*)/, async (ctx: any) => {
       const taskId = ctx.match[1];
       await prisma.reminder.deleteMany({ where: { taskId, state: 'pending' } });
       await prisma.taskMessage.deleteMany({ where: { taskId } }); // stop card sync from touching it
@@ -632,7 +690,11 @@ export class BotService {
       return;
     }
 
-    await ctx.reply('⏳ Обрабатываю голосовое сообщение…');
+    // One status message that morphs in place — instead of a trail of
+    // "processing… / recognised… / created…" messages cluttering the chat.
+    const status = await ctx.reply('⏳ Обрабатываю голосовое сообщение…');
+    const updateStatus = (text: string) =>
+      ctx.telegram.editMessageText(ctx.chat.id, status.message_id, undefined, text).catch(() => {});
 
     // 2. Download + transcribe.
     let transcript = '';
@@ -655,16 +717,16 @@ export class BotService {
       const hint = err?.name === 'TimeoutError'
         ? 'Не удалось скачать/расшифровать аудио (таймаут сети). '
         : 'Не удалось расшифровать голосовое сообщение. ';
-      await ctx.reply(hint + 'Попробуйте ещё раз.');
+      await updateStatus('⚠️ ' + hint + 'Попробуйте ещё раз.');
       return;
     }
 
     if (!transcript) {
-      await ctx.reply('Похоже, в сообщении нет речи. Продиктуйте задачу голосом ещё раз.');
+      await updateStatus('🤔 Похоже, в сообщении нет речи. Продиктуйте задачу голосом ещё раз.');
       return;
     }
 
-    await ctx.reply(`🎙 Распознано: «${transcript}»`);
+    await updateStatus(`🎙 «${transcript}»`);
 
     // Dictated reply to a task card -> edit that task.
     if (await this.tryHandleCardReply(ctx, transcript)) return;
