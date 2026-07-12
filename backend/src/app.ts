@@ -67,9 +67,18 @@ app.get('/uploads/:filename', (req, res) => {
   });
 });
 
-// Serve Mini App Static Files
+// Serve Mini App Static Files. Vite emits content-hashed filenames under
+// /assets — they are immutable, so let flaky mobile networks keep them for a
+// year instead of revalidating ~800KB of JS on every open. index.html is
+// deliberately not long-cached (it points at the current hashes).
 const frontendPath = path.join(__dirname, '../../frontend/dist');
-app.use(express.static(frontendPath));
+app.use(express.static(frontendPath, {
+  setHeaders: (res, filePath) => {
+    if (/[\\/]assets[\\/]/.test(filePath) || /\.(woff2?|png|svg|ico)$/.test(filePath)) {
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    }
+  },
+}));
 
 // Handle SPA routing
 app.get(/^(?!\/api).*/, (req, res) => {
