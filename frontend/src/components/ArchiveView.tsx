@@ -79,17 +79,9 @@ export default function ArchiveView({ token, boardId, onSelectTask }: ArchiveVie
 
   return (
     <div className="max-w-3xl mx-auto w-full pb-40 pt-2">
-      {/* Header row: count + page size */}
+      {/* The tab header already says "Архив" — just the count and page size here. */}
       <div className="flex flex-wrap items-center justify-between gap-3 mb-6 px-1">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-brand-accent/10 border border-brand-accent/20 flex items-center justify-center text-brand-accent">
-            <Archive size={18} />
-          </div>
-          <div>
-            <h2 className="text-sm font-medium uppercase tracking-tight text-brand-text leading-none mb-1">{t('archive')}</h2>
-            <p className="text-[10px] font-medium uppercase tracking-widest text-brand-muted/60">{total} {t('items')}</p>
-          </div>
-        </div>
+        <p className="text-[10px] font-medium uppercase tracking-widest text-brand-muted/60">{total} {t('items')}</p>
         <div className="flex items-center gap-1 bg-surface border border-brand-border/60 rounded-2xl p-1 shadow-sm">
           {PAGE_SIZES.map((size) => (
             <button
