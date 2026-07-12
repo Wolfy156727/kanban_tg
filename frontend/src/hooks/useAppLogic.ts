@@ -184,6 +184,25 @@ export function useAppLogic() {
     setLoading(false);
   }, [t, fetchBoardData, handleJoinByInvite]);
 
+  // Optimistic PATCH for any task (quick actions, drag-and-drop): the board
+  // updates instantly and rolls back if the server rejects the change.
+  const patchTask = useCallback(async (taskId: string, updates: any) => {
+    const oldTasks = tasks;
+    setTasks(prev => prev.map(task => task.id === taskId ? { ...task, ...updates } : task));
+    setSelectedTask((prev: any) => (prev?.id === taskId ? { ...prev, ...updates } : prev));
+    try {
+      const updated: any = await apiFetch(`/tasks/${taskId}`, {
+        method: 'PATCH', token: token || localStorage.getItem('token') || undefined,
+        body: JSON.stringify(updates)
+      });
+      setTasks(prev => prev.map(task => task.id === updated.id ? updated : task));
+    } catch (err) {
+      console.error(err);
+      setTasks(oldTasks);
+      showToast(t('error'), 'error');
+    }
+  }, [tasks, token, t, showToast]);
+
   const switchBoard = useCallback((bId: string, wsId: string) => {
     setBoardId(bId);
     setWorkspaceId(wsId);
@@ -332,7 +351,7 @@ export function useAppLogic() {
   return {
     user, workspaceId, boardId, token, loading, error, activeTab, setActiveTab,
     selectedTask, setSelectedTask, columns, setColumns, boardColor, setBoardColor,
-    boardName, workspaces, switchBoard,
+    boardName, workspaces, switchBoard, patchTask,
     tasks, setTasks, activeFilter, setActiveFilter, members, labels, toast,
     inviteToProcess, isSearchOpen, setIsSearchOpen, searchQuery, setSearchQuery,
     contextLoading, filteredTasks, showToast, handleSearch, handleUpdateTask,

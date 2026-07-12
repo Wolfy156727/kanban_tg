@@ -11,7 +11,8 @@ import { AuthService } from '../services/AuthService';
 import prisma from '../utils/prisma';
 import { renderTaskCardText, getTaskCardButtons, getVoiceTaskCardButtons, escapeHtml } from '../utils/renderTaskCard';
 import { parseDurationToMs, humanizeMs } from '../utils/duration';
-import { resolveUserTz, resolveTzInput, parseLocalDateTime, nowStringInTz, todayRange, formatTimeInTz } from '../utils/tz';
+import { resolveUserTz, resolveTzInput, parseLocalDateTime, nowStringInTz, formatTimeInTz } from '../utils/tz';
+import { buildTodayPlan } from '../services/TodayPlan';
 
 export interface BotContext extends Scenes.WizardContext {
   // session is automatically added by session()
@@ -39,6 +40,7 @@ export class BotService {
         { command: 'today', description: 'Задачи на сегодня' },
         { command: 'help', description: 'Как пользоваться ботом' },
         { command: 'tz', description: 'Мой часовой пояс' },
+        { command: 'digest', description: 'Утренняя сводка (вкл/выкл/время)' },
         { command: 'app', description: 'Установить приложение на телефон' },
         { command: 'myid', description: 'Показать мой Telegram ID' }
       ]);
@@ -254,6 +256,10 @@ export class BotService {
     this.bot.action('m=tz', async (ctx: any) => { await ctx.answerCbQuery(); await this.sendTzInfo(ctx); });
     this.bot.action('m=app', async (ctx: any) => { await ctx.answerCbQuery(); await this.sendAppLink(ctx); });
     this.bot.action('m=help', async (ctx: any) => { await ctx.answerCbQuery(); await this.sendHelp(ctx); });
+    this.bot.action('m=addtoday', async (ctx: any) => {
+      await ctx.answerCbQuery();
+      await ctx.reply('🎙 Надиктуйте голосом или напишите текстом — поставлю задачу на сегодня.\nНапример: «сегодня в 16:00 позвонить Ивану».');
+    });
 
     this.bot.command('app', (ctx) => this.sendAppLink(ctx));
 
@@ -282,6 +288,49 @@ export class BotService {
     });
 
     this.bot.command(['today', 'plan'], (ctx) => this.sendToday(ctx));
+
+    // Morning digest settings: /digest, /digest off, /digest on, /digest 08:30
+    this.bot.command('digest', async (ctx) => {
+      try {
+        const userId = BigInt(ctx.from.id);
+        await prisma.user.upsert({
+          where: { id: userId },
+          create: { id: userId, username: ctx.from.username, firstName: ctx.from.first_name },
+          update: {},
+        });
+        const arg = ctx.message.text.replace(/^\/digest(@\S+)?\s*/i, '').trim().toLowerCase();
+
+        if (!arg) {
+          const u = await prisma.user.findUnique({ where: { id: userId } });
+          await ctx.reply(
+            `🌅 Утренняя сводка: ${u?.digestEnabled ? `включена, в ${u.digestTime}` : 'отключена'}.\n\n` +
+            'Настройка:\n/digest 08:30 — время отправки\n/digest off — отключить\n/digest on — включить'
+          );
+          return;
+        }
+        if (/^(off|выкл|нет|stop)$/.test(arg)) {
+          await prisma.user.update({ where: { id: userId }, data: { digestEnabled: false } });
+          await ctx.reply('🌙 Утренняя сводка отключена.');
+          return;
+        }
+        if (/^(on|вкл|да)$/.test(arg)) {
+          const u = await prisma.user.update({ where: { id: userId }, data: { digestEnabled: true } });
+          await ctx.reply(`🌅 Утренняя сводка включена — каждый день в ${u.digestTime}.`);
+          return;
+        }
+        const m = arg.match(/^(\d{1,2})[:.](\d{2})$/);
+        if (m && Number(m[1]) < 24 && Number(m[2]) < 60) {
+          const time = `${m[1].padStart(2, '0')}:${m[2]}`;
+          await prisma.user.update({ where: { id: userId }, data: { digestEnabled: true, digestTime: time } });
+          await ctx.reply(`🌅 Готово — утренняя сводка будет приходить в ${time} по вашему времени (/tz).`);
+          return;
+        }
+        await ctx.reply('Не понял. Примеры: «/digest 08:30», «/digest off», «/digest on».');
+      } catch (err) {
+        console.error('/digest error:', err);
+        await ctx.reply('Не удалось сохранить настройку сводки.');
+      }
+    });
 
     this.bot.command('myid', async (ctx) => {
       const allowed = await BotAccessService.isAllowed(ctx.from.id);
@@ -402,6 +451,7 @@ export class BotService {
       '«перенеси на понедельник», «приоритет срочный», «добавь: позвонить сначала в офис», «выполнено»\n\n' +
       '⌨️ <b>Команды</b>\n' +
       '/today — задачи на сегодня\n' +
+      '/digest — утренняя сводка плана дня (время, вкл/выкл)\n' +
       '/tz — часовой пояс (важно для напоминаний)\n' +
       '/app — установить приложение на телефон\n' +
       '/myid — ваш Telegram ID',
@@ -413,35 +463,21 @@ export class BotService {
     try {
       const userId = BigInt(ctx.from.id);
       const tz = await this.userTz(ctx.from.id);
-      const { start, end } = todayRange(tz);
+      const plan = await buildTodayPlan(userId, tz);
 
-      const tasks: any[] = await prisma.task.findMany({
-        where: {
-          assigneeUserId: userId,
-          isDeleted: false,
-          isArchived: false,
-          column: { isDone: false },
-          OR: [
-            { dueAt: { gte: start, lte: end } },
-            { reminderAt: { gte: start, lte: end } },
-          ],
-        },
-        include: { column: true },
-      });
+      const addButton = {
+        inline_keyboard: [[{ text: '➕ Добавить задачу на сегодня', callback_data: 'm=addtoday' }]],
+      };
 
-      if (tasks.length === 0) {
-        await ctx.reply('🗓 На сегодня задач нет 👍');
+      if (!plan) {
+        await ctx.reply('🗓 <b>На сегодня задач не запланировано.</b>', { parse_mode: 'HTML', reply_markup: addButton });
         return;
       }
 
-      const timeOf = (t: any) => t.dueAt || t.reminderAt;
-      tasks.sort((a, b) => new Date(timeOf(a)).getTime() - new Date(timeOf(b)).getTime());
-
-      const fmtTime = (d: any) => formatTimeInTz(d, tz);
-      const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-      const lines = tasks.map((t) => `⏰ ${fmtTime(timeOf(t))} — <b>${esc(t.title)}</b>`);
-
-      await ctx.reply(`🗓 Задачи на сегодня (${tasks.length}):\n\n${lines.join('\n')}`, { parse_mode: 'HTML' });
+      await ctx.reply(`🗓 <b>Планы на сегодня</b> (${plan.counts.total}):\n\n${plan.text}`, {
+        parse_mode: 'HTML',
+        reply_markup: addButton,
+      });
     } catch (err) {
       console.error('/today error:', err);
       await ctx.reply('Не удалось получить список задач на сегодня.');
@@ -487,41 +523,47 @@ export class BotService {
   }
 
   private setupCallbackHandlers() {
-    // Handling a=sd;t=... (setDone)
+    // Handling a=sd;t=... (setDone). The version in callback_data is ignored:
+    // strict equality silently rejected the tap after ANY task edit (reply
+    // edits, reminder changes, card re-renders all bump version), leaving
+    // finished tasks stuck in "В работе". Completing a task is idempotent —
+    // no version check needed.
     this.bot.action(/a=sd;t=(.*);v=(.*)/, async (ctx: any) => {
       const taskId = ctx.match[1];
-      const version = parseInt(ctx.match[2]);
-      
+
       const task = await prisma.task.findUnique({
         where: { id: taskId },
-        include: { board: { include: { columns: true } } }
+        include: { board: { include: { columns: true } }, column: true }
       });
 
-      if (!task || task.version !== version) {
-        return ctx.answerCbQuery('Ошибка: задача была изменена кем-то другим.');
+      if (!task || task.isDeleted) {
+        return ctx.answerCbQuery('Задача не найдена.');
+      }
+      if (task.column?.isDone) {
+        return ctx.answerCbQuery('Уже выполнена ✅');
       }
 
-      const doneColumn = task.board.columns.find(c => c.isDone);
+      const doneColumn = task.board.columns.find(c => c.isDone && !c.isDeleted);
       if (doneColumn) {
         await TaskService.updateTask(taskId, { columnId: doneColumn.id }, BigInt(ctx.from.id));
-        await ctx.answerCbQuery('Задача выполнена!');
+        await ctx.answerCbQuery('Задача выполнена! ✅');
       } else {
-        await ctx.answerCbQuery('Ошибка: колонка Done не найдена.');
+        await ctx.answerCbQuery('Ошибка: колонка «Завершено» не найдена.');
       }
     });
 
-    // Handling a=si;t=... (setInProgress)
+    // Handling a=si;t=... (setInProgress) — version in callback_data ignored,
+    // see a=sd above.
     this.bot.action(/a=si;t=(.*);v=(.*)/, async (ctx: any) => {
       const taskId = ctx.match[1];
-      const version = parseInt(ctx.match[2]);
 
       const task = await prisma.task.findUnique({
         where: { id: taskId },
         include: { board: { include: { columns: true } } }
       });
 
-      if (!task || task.version !== version) {
-        return ctx.answerCbQuery('Ошибка: задача была изменена.');
+      if (!task || task.isDeleted) {
+        return ctx.answerCbQuery('Задача не найдена.');
       }
 
       const inProgressColumn = task.board.columns.find(c => c.name.toLowerCase().includes('работ') || c.name.toLowerCase() === 'in progress') || task.board.columns[1];
@@ -571,6 +613,64 @@ export class BotService {
 
   // ---- Voice task pipeline --------------------------------------------------
 
+  /**
+   * Access check with one-tap admin approval: unknown users file a request,
+   * admins get a card with Разрешить/Отклонить buttons. True when allowed.
+   */
+  private async ensureAccess(ctx: any): Promise<boolean> {
+    const userId = ctx.from.id;
+    if (await BotAccessService.isAllowed(userId)) return true;
+
+    const result = await BotAccessService.request(ctx.from);
+    if (result === 'created') {
+      await ctx.reply('👋 Запрос на доступ отправлен администратору. Я напишу, как только доступ откроют.');
+      const name = [ctx.from.first_name, ctx.from.username ? `@${ctx.from.username}` : ''].filter(Boolean).join(' ');
+      const admins = (process.env.BOT_ADMIN_IDS || '').split(/[,;\s]+/).filter(Boolean);
+      for (const adminId of admins) {
+        await this.bot.telegram.sendMessage(
+          adminId,
+          `🔑 <b>Запрос доступа к боту</b>\n\n👤 ${escapeHtml(name || 'Без имени')}\n<code>${userId}</code>`,
+          {
+            parse_mode: 'HTML',
+            reply_markup: {
+              inline_keyboard: [[
+                { text: '✅ Разрешить', callback_data: `a=grant;u=${userId}` },
+                { text: '✖️ Отклонить', callback_data: `a=rej;u=${userId}` },
+              ]],
+            },
+          }
+        ).catch(() => {});
+      }
+    } else if (result === 'pending') {
+      await ctx.reply('⏳ Ваш запрос уже у администратора — ожидайте подтверждения.');
+    } else {
+      await ctx.reply('⛔ Доступ не выдан. Обратитесь к администратору.\n\nВаш Telegram ID: ' + userId);
+    }
+    return false;
+  }
+
+  /**
+   * Free-form text in a private chat goes through the same pipeline as voice:
+   * "какие планы на сегодня?" answers with the day plan, anything else is
+   * parsed into a task.
+   */
+  private async handlePlainText(ctx: any, next: () => Promise<void>) {
+    if (ctx.chat?.type !== 'private') return next();
+    const text = (ctx.message?.text || '').trim();
+    if (!text || text.startsWith('/')) return next();
+
+    // "Какие у меня планы на сегодня?" — answer with the plan, not a task.
+    if (/(как(ие|ой)|что|покажи|скажи)[^\n]{0,40}(план|сегодня)|^план(ы)?(\s+на\s+сегодня)?\s*\??$|задачи на сегодня/i.test(text)) {
+      await this.sendToday(ctx);
+      return;
+    }
+
+    if (!(await this.ensureAccess(ctx))) return;
+    if (!isMistralConfigured()) return next();
+
+    await this.processTranscript(ctx, text);
+  }
+
   /** IANA timezone of a user (User.tz) with the server default as fallback. */
   private async userTz(userId: number | bigint): Promise<string> {
     const user = await prisma.user.findUnique({
@@ -601,7 +701,7 @@ export class BotService {
 
       const userId = BigInt(ctx.from.id);
       const state = await BotStateService.get(userId);
-      if (!state) return next();
+      if (!state) return this.handlePlainText(ctx, next);
 
       // Custom snooze duration ("Отложить → Другое").
       if (state.awaitSnoozeTaskId) {
@@ -631,7 +731,7 @@ export class BotService {
         return;
       }
 
-      return next();
+      return this.handlePlainText(ctx, next);
     });
 
     // "Создать как есть" on a clarification question: use the stored draft.
@@ -754,34 +854,7 @@ export class BotService {
 
     // 1. Access control (§16, §25). Unknown users file an access request that
     // the admin approves with one tap — no server edits, no restarts.
-    if (!(await BotAccessService.isAllowed(userId))) {
-      const result = await BotAccessService.request(ctx.from);
-      if (result === 'created') {
-        await ctx.reply('👋 Запрос на доступ отправлен администратору. Я напишу, как только доступ откроют.');
-        const name = [ctx.from.first_name, ctx.from.username ? `@${ctx.from.username}` : ''].filter(Boolean).join(' ');
-        const admins = (process.env.BOT_ADMIN_IDS || '').split(/[,;\s]+/).filter(Boolean);
-        for (const adminId of admins) {
-          await this.bot.telegram.sendMessage(
-            adminId,
-            `🔑 <b>Запрос доступа к боту</b>\n\n👤 ${escapeHtml(name || 'Без имени')}\n<code>${userId}</code>`,
-            {
-              parse_mode: 'HTML',
-              reply_markup: {
-                inline_keyboard: [[
-                  { text: '✅ Разрешить', callback_data: `a=grant;u=${userId}` },
-                  { text: '✖️ Отклонить', callback_data: `a=rej;u=${userId}` },
-                ]],
-              },
-            }
-          ).catch(() => {});
-        }
-      } else if (result === 'pending') {
-        await ctx.reply('⏳ Ваш запрос уже у администратора — ожидайте подтверждения.');
-      } else {
-        await ctx.reply('⛔ Доступ не выдан. Обратитесь к администратору.\n\nВаш Telegram ID: ' + userId);
-      }
-      return;
-    }
+    if (!(await this.ensureAccess(ctx))) return;
 
     if (!isMistralConfigured()) {
       await ctx.reply('AI-модуль не настроен (отсутствует MISTRAL_API_KEY). Сообщите администратору.');

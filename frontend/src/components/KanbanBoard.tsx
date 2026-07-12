@@ -1,23 +1,26 @@
-import { useState, useEffect, useRef, memo } from 'react';
-import { 
-  Clock, CheckCircle2, Circle, User as UserIcon, Plus, 
-  AlertCircle, Calendar, Pencil, Check, ChevronLeft, 
-  ChevronRight, Layout, X, Trash2, ChevronDown
+import { useState, useEffect, useRef, useMemo, memo } from 'react';
+import { createPortal } from 'react-dom';
+import {
+  Clock, CheckCircle2, Circle, User as UserIcon, Plus,
+  AlertCircle, Calendar, Pencil, Check, ChevronLeft,
+  ChevronRight, Layout, X, Trash2, ChevronDown, MoreHorizontal,
+  Play, CalendarClock, Undo2, ExternalLink, Flame
 } from 'lucide-react';
 import { useBreakpoint } from '../hooks/useBreakpoint';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import { useTranslation } from 'react-i18next';
 import { motion, AnimatePresence } from 'framer-motion';
-import { showCustomConfirm, showCustomPrompt, showCustomAlert } from './Dialogs';
+import { showCustomConfirm, showCustomPrompt } from './Dialogs';
+import { buildSmartColumns, dueInfo, periodLabelKey, type PlannedPeriod, type SmartColumn } from '../utils/taskTime';
 
-import { 
-  DndContext, 
-  DragOverlay, 
-  closestCenter, 
-  KeyboardSensor, 
-  PointerSensor, 
-  useSensor, 
+import {
+  DndContext,
+  DragOverlay,
+  closestCenter,
+  KeyboardSensor,
+  PointerSensor,
+  useSensor,
   useSensors,
   type DragStartEvent,
   type DragEndEvent,
@@ -47,6 +50,8 @@ interface Task {
   columnId: string;
   priority: number;
   dueAt?: string;
+  completedAt?: string;
+  updatedAt?: string;
   assignee?: {
     firstName?: string;
     username?: string;
@@ -85,21 +90,41 @@ const PriorityBadge = ({ priority, t }: { priority: number, t: any }) => {
   );
 };
 
-const TaskCard = memo(({ 
-  task, 
-  isDone, 
-  isSelected, 
-  isBulkMode, 
-  onSelectTask, 
-  setSelectedTaskIds, 
-  onDragStart, 
-  onDragEnd, 
-  setIsBulkMode, 
-  t 
+/** Prominent due-date chip: «Сегодня, 14:00» / «Завтра» / «Просрочено на 3 дня» / «Без срока». */
+const DueChip = ({ task, t }: { task: any, t: any }) => {
+  const info = dueInfo(task.dueAt, t);
+  const styles: Record<string, string> = {
+    overdue: 'bg-red-500/10 text-red-500 border-red-500/30',
+    today: 'bg-brand-accent/10 text-brand-accent border-brand-accent/30',
+    future: 'bg-surface2 text-brand-muted border-brand-border/60',
+    none: 'bg-surface2 text-brand-muted/50 border-brand-border/40',
+  };
+  return (
+    <div className={cn("flex items-center gap-1.5 px-2.5 py-1 rounded-lg border shadow-sm", styles[info.bucket])}>
+      {info.bucket === 'overdue' ? <Flame size={10} strokeWidth={3} /> : <Clock size={10} strokeWidth={2.5} />}
+      <span className="text-[10px] font-semibold tracking-wide whitespace-nowrap">{info.label}</span>
+    </div>
+  );
+};
+
+const TaskCard = memo(({
+  task,
+  isDone,
+  isSelected,
+  isBulkMode,
+  onSelectTask,
+  setSelectedTaskIds,
+  onDragStart,
+  onDragEnd,
+  setIsBulkMode,
+  onQuickMenu,
+  t
 }: any) => {
+  const overdue = !isDone && dueInfo(task.dueAt, t).bucket === 'overdue';
+
   const handleTaskClick = () => {
     if (isBulkMode) {
-      setSelectedTaskIds((prev: string[]) => 
+      setSelectedTaskIds((prev: string[]) =>
         prev.includes(task.id) ? prev.filter(id => id !== task.id) : [...prev, task.id]
       );
       if (window.Telegram?.WebApp?.HapticFeedback) {
@@ -111,9 +136,10 @@ const TaskCard = memo(({
   };
 
   return (
-    <motion.div 
+    <motion.div
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
+      exit={{ opacity: 0, scale: 0.95 }}
       transition={{ duration: 0.2 }}
       draggable={!isBulkMode && !isTouchDevice}
       onDragStart={(e: any) => onDragStart(e, task.id)}
@@ -130,7 +156,11 @@ const TaskCard = memo(({
       className={cn(
         "bg-surface p-5 rounded-[22px] border shadow-brand-sm active:scale-[0.98] transition-all cursor-pointer group relative flex flex-col gap-4 mb-4 select-none overflow-hidden",
         !isTouchDevice && "touch-none",
-        isSelected ? "border-brand-accent ring-2 ring-brand-accent/20" : "border-brand-border/60 hover:border-brand-accent/40"
+        isSelected
+          ? "border-brand-accent ring-2 ring-brand-accent/20"
+          : overdue
+            ? "border-red-500/40 ring-1 ring-red-500/10 hover:border-red-500/60"
+            : "border-brand-border/60 hover:border-brand-accent/40"
       )}
     >
       {isBulkMode && (
@@ -143,9 +173,9 @@ const TaskCard = memo(({
       )}
 
       <div className="absolute inset-0 bg-gradient-to-br from-brand-accent/[0.02] to-transparent opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none" />
-      
-      <div className="flex justify-between items-start gap-4 relative z-10">
-        <div className="flex-1 space-y-2.5">
+
+      <div className="flex justify-between items-start gap-3 relative z-10">
+        <div className="flex-1 space-y-2.5 min-w-0">
           {task.labels && task.labels.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
               {task.labels.map((l: any) => (
@@ -153,27 +183,24 @@ const TaskCard = memo(({
               ))}
             </div>
           )}
-          <h4 className="text-[14px] font-medium text-brand-text leading-[1.4] group-hover:text-brand-accent transition-colors tracking-tight whitespace-pre-wrap">{task.title}</h4>
+          <h4 className={cn("text-[14px] font-medium leading-[1.4] transition-colors tracking-tight whitespace-pre-wrap", isDone ? "text-brand-muted line-through decoration-brand-muted/40" : "text-brand-text group-hover:text-brand-accent")}>{task.title}</h4>
         </div>
-        <div className={cn("w-6 h-6 rounded-full flex items-center justify-center shrink-0 transition-all", isDone ? "text-brand-success bg-brand-success/10" : "text-brand-muted/40 bg-surface2")}>
-          {isDone ? <CheckCircle2 size={18} strokeWidth={2.5} /> : <Circle size={18} strokeWidth={2} />}
-        </div>
+        {!isBulkMode && (
+          <button
+            onClick={(e) => { e.stopPropagation(); onQuickMenu(task, e.clientX, e.clientY); }}
+            className="w-8 h-8 rounded-xl bg-surface2/80 flex items-center justify-center text-brand-muted/60 hover:text-brand-accent hover:bg-brand-accent/10 transition-all shrink-0 active:scale-90"
+          >
+            <MoreHorizontal size={16} />
+          </button>
+        )}
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-3 mt-auto relative z-10 border-t border-brand-border/30 pt-4">
-        <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-xl bg-brand-accent/5 border border-brand-border/60 flex items-center justify-center text-brand-accent text-[11px] font-medium uppercase overflow-hidden shadow-inner">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 mt-auto relative z-10 border-t border-brand-border/30 pt-4">
+        <div className="flex items-center gap-2 min-w-0">
+          <div className="w-8 h-8 rounded-xl bg-brand-accent/5 border border-brand-border/60 flex items-center justify-center text-brand-accent text-[11px] font-medium uppercase overflow-hidden shadow-inner shrink-0">
             {task.assignee?.firstName?.charAt(0) || <UserIcon size={14} className="opacity-40" />}
           </div>
-          {task.dueAt && (
-            <div className="flex flex-col">
-              <span className="text-[8px] font-medium uppercase tracking-widest text-brand-muted/50 leading-none mb-1">{t('due_date')}</span>
-              <div className="flex items-center gap-1 text-[10px] font-medium text-brand-muted/80 uppercase tracking-wider">
-                <Clock size={11} className="opacity-50" />
-                <span>{new Date(task.dueAt).toLocaleDateString([], { month: 'short', day: 'numeric' })}</span>
-              </div>
-            </div>
-          )}
+          <DueChip task={task} t={t} />
         </div>
         <PriorityBadge priority={task.priority} t={t} />
       </div>
@@ -181,8 +208,10 @@ const TaskCard = memo(({
   );
 });
 
+const PLANNED_PERIODS: PlannedPeriod[] = ['24h', 'tomorrow', '3d', '7d', 'week', 'next_week', 'all', 'date'];
+
 const SortableColumn = ({
-  column,
+  smartCol,
   breakpoint,
   boardColor,
   editingColumnId,
@@ -192,7 +221,6 @@ const SortableColumn = ({
   startEditingColumn,
   handleDeleteColumn,
   handleCreateTask,
-  tasks,
   onDragOver,
   onDragLeave,
   onDrop,
@@ -205,8 +233,15 @@ const SortableColumn = ({
   setSelectedTaskIds,
   onDragStart,
   onDragEnd,
-  setIsBulkMode
+  setIsBulkMode,
+  onQuickMenu,
+  plannedPeriod,
+  setPlannedPeriod,
+  customDate,
+  setCustomDate,
 }: any) => {
+  const col: SmartColumn = smartCol;
+  const isVirtual = col.kind === 'overdue' || col.kind === 'today';
   const {
     attributes,
     listeners,
@@ -214,7 +249,7 @@ const SortableColumn = ({
     transform,
     transition,
     isDragging,
-  } = useSortable({ id: column.id });
+  } = useSortable({ id: col.id, disabled: isVirtual });
 
   const style = {
     transform: CSS.Translate.toString(transform),
@@ -222,72 +257,129 @@ const SortableColumn = ({
     opacity: isDragging ? 0.5 : 1,
   };
 
+  const dateInputRef = useRef<HTMLInputElement>(null);
+  const canDrop = Boolean(col.physicalId);
+  const headerAccent = col.kind === 'overdue' ? '#EF4444' : boardColor;
+
+  const emptyText =
+    col.kind === 'today' ? t('empty_today')
+    : col.kind === 'planned' ? t('empty_planned')
+    : col.kind === 'done' ? t('empty_done')
+    : t('empty_inprogress');
+
   return (
-    <div 
-      ref={setNodeRef} 
+    <div
+      ref={setNodeRef}
       style={style}
       className={cn(
-        "flex flex-col shrink-0 snap-center relative", 
+        "flex flex-col shrink-0 snap-center relative",
         breakpoint === 'wide' ? "flex-1 min-w-[320px] max-w-[600px] px-0" : "w-full px-4"
       )}
     >
-      <div className="flex items-center justify-between px-3 mb-4 sticky top-0 bg-bg/90 backdrop-blur-xl z-10 py-3 border-b border-brand-border/10 rounded-b-[24px] shadow-sm">
-        <div className="absolute top-0 left-0 right-0 h-1 rounded-full opacity-80" style={{ backgroundColor: boardColor }} />
-        
-        {/* Drag Handle */}
-        <div 
-          {...attributes} 
-          {...listeners}
-          className="p-2 cursor-grab active:cursor-grabbing text-brand-muted/40 hover:text-brand-accent transition-colors shrink-0 -ml-2"
-        >
-          <Layout size={16} />
-        </div>
+      <div className="flex items-center justify-between px-3 mb-3 sticky top-0 bg-bg/90 backdrop-blur-xl z-10 py-3 border-b border-brand-border/10 rounded-b-[24px] shadow-sm">
+        <div className="absolute top-0 left-0 right-0 h-1 rounded-full opacity-80" style={{ backgroundColor: headerAccent }} />
+
+        {!isVirtual ? (
+          <div
+            {...attributes}
+            {...listeners}
+            className="p-2 cursor-grab active:cursor-grabbing text-brand-muted/40 hover:text-brand-accent transition-colors shrink-0 -ml-2"
+          >
+            <Layout size={16} />
+          </div>
+        ) : (
+          <div className="p-2 shrink-0 -ml-2 text-brand-muted/40">
+            {col.kind === 'overdue' ? <Flame size={16} className="text-red-500" /> : <Calendar size={16} className="text-brand-accent" />}
+          </div>
+        )}
 
         <div className="flex items-center gap-4 flex-1 min-w-0">
-          {editingColumnId === column.id ? (
+          {editingColumnId === col.id ? (
             <div className="flex items-center gap-2 flex-1 animate-in zoom-in-95 duration-200">
-              <input 
+              <input
                 ref={inputRef} value={tempColumnName} onChange={(e) => setTempColumnName(e.target.value)}
-                onBlur={() => saveColumnName(column.id)} onKeyDown={(e) => e.key === 'Enter' && saveColumnName(column.id)}
+                onBlur={() => saveColumnName(col.id)} onKeyDown={(e) => e.key === 'Enter' && saveColumnName(col.id)}
                 className="bg-surface border-2 border-brand-accent px-4 py-2 rounded-xl text-sm font-medium uppercase tracking-tight text-brand-text w-full outline-none shadow-brand-sm"
               />
-              <button onClick={() => saveColumnName(column.id)} className="w-10 h-10 rounded-xl bg-brand-success/10 text-brand-success flex items-center justify-center shrink-0 active:scale-90 transition-all"><Check size={20} strokeWidth={3} /></button>
+              <button onClick={() => saveColumnName(col.id)} className="w-10 h-10 rounded-xl bg-brand-success/10 text-brand-success flex items-center justify-center shrink-0 active:scale-90 transition-all"><Check size={20} strokeWidth={3} /></button>
             </div>
           ) : (
             <div className="flex flex-col min-w-0 flex-1">
-              <h3 className="font-medium text-sm uppercase tracking-tight text-brand-text truncate leading-none mb-1.5" title={translateColumnName(column.name)}>{translateColumnName(column.name)}</h3>
+              <h3 className={cn("font-medium text-sm uppercase tracking-tight truncate leading-none mb-1.5", col.kind === 'overdue' ? "text-red-500" : "text-brand-text")} title={translateColumnName(col.name)}>{translateColumnName(col.name)}</h3>
               <div className="flex items-center gap-2">
-                <div className="w-1.5 h-1.5 rounded-full bg-brand-accent shadow-[0_0_8px_rgba(79,70,229,0.5)]" />
-                <span className="text-[10px] font-medium text-brand-muted/60 uppercase tracking-widest">
-                  {tasks.filter((t: any) => t.columnId === column.id).length} {t('items')}
+                <div className={cn("w-1.5 h-1.5 rounded-full shadow-[0_0_8px_rgba(79,70,229,0.5)]", col.kind === 'overdue' ? "bg-red-500" : "bg-brand-accent")} />
+                <span className="text-[10px] font-medium text-brand-muted/60 uppercase tracking-widest truncate">
+                  {col.tasks.length} {t('items')}
+                  {col.kind === 'planned' && ` · ${t(periodLabelKey(plannedPeriod))}`}
                 </span>
               </div>
             </div>
           )}
         </div>
-        <div className="flex items-center gap-1.5 shrink-0 ml-4">
-          {editingColumnId !== column.id && (
+        <div className="flex items-center gap-1.5 shrink-0 ml-3">
+          {!isVirtual && editingColumnId !== col.id && (
             <>
-              {tasks.filter((t: any) => t.columnId === column.id).length === 0 && (
-                <button onClick={() => handleDeleteColumn(column.id)} className="w-10 h-10 text-brand-muted hover:text-brand-danger transition-all rounded-xl hover:bg-brand-danger/5 flex items-center justify-center active:scale-90"><Trash2 size={16} /></button>
+              {col.tasks.length === 0 && col.kind !== 'planned' && (
+                <button onClick={() => handleDeleteColumn(col.id)} className="w-10 h-10 text-brand-muted hover:text-brand-danger transition-all rounded-xl hover:bg-brand-danger/5 flex items-center justify-center active:scale-90"><Trash2 size={16} /></button>
               )}
-              <button onClick={() => startEditingColumn(column)} className="w-10 h-10 text-brand-muted hover:text-brand-accent transition-all rounded-xl hover:bg-brand-accent/5 flex items-center justify-center active:scale-90"><Pencil size={16} /></button>
+              <button onClick={() => startEditingColumn({ id: col.id, name: col.name })} className="w-10 h-10 text-brand-muted hover:text-brand-accent transition-all rounded-xl hover:bg-brand-accent/5 flex items-center justify-center active:scale-90"><Pencil size={16} /></button>
             </>
           )}
-          <button onClick={() => handleCreateTask(column.id)} className="w-10 h-10 bg-brand-accent/10 text-brand-accent hover:bg-brand-accent hover:text-white transition-all rounded-xl flex items-center justify-center active:scale-90 shadow-sm"><Plus size={22} /></button>
+          {canDrop && (
+            <button onClick={() => handleCreateTask(col)} className="w-10 h-10 bg-brand-accent/10 text-brand-accent hover:bg-brand-accent hover:text-white transition-all rounded-xl flex items-center justify-center active:scale-90 shadow-sm"><Plus size={22} /></button>
+          )}
         </div>
       </div>
 
-      <div 
-        onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={(e) => onDrop(e, column.id)}
+      {/* Period filter — only in «Запланировано»; the active period is always visible. */}
+      {col.kind === 'planned' && (
+        <div className="flex gap-1.5 px-2 pb-3 overflow-x-auto scrollbar-hide">
+          {PLANNED_PERIODS.map((p) => (
+            <button
+              key={p}
+              onClick={() => {
+                if (p === 'date') {
+                  (dateInputRef.current as any)?.showPicker?.() || dateInputRef.current?.focus();
+                  return;
+                }
+                setPlannedPeriod(p);
+              }}
+              className={cn(
+                "px-3 py-1.5 rounded-full text-[9px] font-semibold uppercase tracking-wider whitespace-nowrap border transition-all active:scale-95 relative",
+                plannedPeriod === p
+                  ? "bg-brand-accent text-white border-transparent shadow-sm"
+                  : "bg-surface text-brand-muted border-brand-border/50"
+              )}
+            >
+              {p === 'date' && plannedPeriod === 'date' && customDate
+                ? new Date(customDate).toLocaleDateString([], { day: 'numeric', month: 'short' })
+                : t(periodLabelKey(p))}
+              {p === 'date' && (
+                <input
+                  ref={dateInputRef}
+                  type="date"
+                  value={customDate || ''}
+                  onChange={(e) => { setCustomDate(e.target.value); setPlannedPeriod('date'); }}
+                  className="absolute inset-0 opacity-0 w-full h-full cursor-pointer"
+                />
+              )}
+            </button>
+          ))}
+        </div>
+      )}
+
+      <div
+        onDragOver={canDrop ? onDragOver : undefined}
+        onDragLeave={canDrop ? onDragLeave : undefined}
+        onDrop={canDrop ? (e: any) => onDrop(e, col) : undefined}
         className="space-y-4 overflow-y-auto flex-1 px-1 scrollbar-hide pb-20 min-h-[500px] rounded-[28px]"
       >
         <AnimatePresence initial={false}>
-          {tasks.filter((t: any) => t.columnId === column.id).map((task: any) => (
-            <TaskCard 
-              key={task.id} 
-              task={task} 
-              isDone={!!column.isDone} 
+          {col.tasks.map((task: any) => (
+            <TaskCard
+              key={task.id}
+              task={task}
+              isDone={col.kind === 'done'}
               isSelected={selectedTaskIds.includes(task.id)}
               isBulkMode={isBulkMode}
               onSelectTask={onSelectTask}
@@ -295,33 +387,46 @@ const SortableColumn = ({
               onDragStart={onDragStart}
               onDragEnd={onDragEnd}
               setIsBulkMode={setIsBulkMode}
+              onQuickMenu={onQuickMenu}
               t={t}
             />
           ))}
         </AnimatePresence>
-        
-        {tasks.filter((t: any) => t.columnId === column.id).length === 0 && (
-          <div 
-            onClick={() => handleCreateTask(column.id)}
-            className="h-40 border-2 border-dashed border-brand-border/40 rounded-[28px] flex flex-col items-center justify-center bg-surface2/20 hover:bg-brand-accent/[0.03] hover:border-brand-accent/30 transition-all cursor-pointer mt-4 group"
-          >
-             <div className="w-14 h-14 rounded-full bg-surface border border-brand-border/50 flex items-center justify-center text-brand-muted/40 mb-4 group-hover:scale-110 group-hover:text-brand-accent/60 transition-all shadow-sm"><Plus size={32} /></div>
-             <p className="font-medium text-[10px] uppercase tracking-[0.2em] text-brand-muted/50 group-hover:text-brand-accent/60 transition-colors">{t('add_task')}</p>
+
+        {col.tasks.length === 0 && (
+          <div className="mt-4 border-2 border-dashed border-brand-border/40 rounded-[28px] bg-surface2/20 px-6 py-10 text-center">
+            <p className="text-[12px] leading-relaxed text-brand-muted/70 font-medium mb-5 whitespace-pre-line">{emptyText}</p>
+            {canDrop && (
+              <button
+                onClick={() => handleCreateTask(col)}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-surface border border-brand-border/60 text-brand-accent text-[10px] font-semibold uppercase tracking-widest hover:border-brand-accent/40 transition-all active:scale-95 shadow-sm"
+              >
+                <Plus size={14} /> {t('add_task')}
+              </button>
+            )}
+            {col.kind === 'planned' && (col as any).hiddenByFilter > 0 && (
+              <p className="text-[10px] text-brand-muted/50 mt-4">{t('planned_hidden', { count: (col as any).hiddenByFilter })}</p>
+            )}
           </div>
+        )}
+        {col.tasks.length > 0 && col.kind === 'planned' && (col as any).hiddenByFilter > 0 && (
+          <p className="text-center text-[10px] text-brand-muted/50 py-2">{t('planned_hidden', { count: (col as any).hiddenByFilter })}</p>
         )}
       </div>
     </div>
   );
 };
 
-const KanbanBoard = memo(({ 
+const KanbanBoard = memo(({
   token, workspaceId, boardId, columns, tasks, boardColor = '#2563EB',
-  onTasksChange, onColumnsChange, onSelectTask 
-}: { 
-  token: string, workspaceId: string | null, boardId: string | null, 
+  onTasksChange, onColumnsChange, onSelectTask, onTaskPatch, onTaskDelete
+}: {
+  token: string, workspaceId: string | null, boardId: string | null,
   columns: Column[], tasks: Task[], boardColor?: string,
-  onTasksChange: (tasks: Task[]) => void, onColumnsChange: (cols: Column[]) => void, 
-  onSelectTask: (task: Task) => void 
+  onTasksChange: (tasks: Task[]) => void, onColumnsChange: (cols: Column[]) => void,
+  onSelectTask: (task: Task) => void,
+  onTaskPatch?: (taskId: string, updates: any) => Promise<void>,
+  onTaskDelete?: (taskId: string) => Promise<void>,
 }) => {
   const { t } = useTranslation();
   const [editingColumnId, setEditingColumnId] = useState<string | null>(null);
@@ -336,6 +441,39 @@ const KanbanBoard = memo(({
   const [canScrollRight, setCanScrollRight] = useState(false);
   const [activeIdx, setActiveIdx] = useState(0);
   const [activeId, setActiveId] = useState<string | null>(null);
+  const [quickMenu, setQuickMenu] = useState<{ task: any; x: number; y: number } | null>(null);
+  const [dueEditing, setDueEditing] = useState(false);
+  const [nowTick, setNowTick] = useState(() => Date.now());
+
+  // Planned-column period filter (persisted per board).
+  const [plannedPeriod, setPlannedPeriodState] = useState<PlannedPeriod>(
+    () => (localStorage.getItem(`planned_period_${boardId}`) as PlannedPeriod) || '7d'
+  );
+  const [customDate, setCustomDate] = useState<string | null>(
+    () => localStorage.getItem(`planned_date_${boardId}`)
+  );
+  const setPlannedPeriod = (p: PlannedPeriod) => {
+    setPlannedPeriodState(p);
+    if (boardId) localStorage.setItem(`planned_period_${boardId}`, p);
+  };
+  useEffect(() => {
+    if (boardId && customDate) localStorage.setItem(`planned_date_${boardId}`, customDate);
+  }, [customDate, boardId]);
+
+  // Re-bucket the board when the day flips or time passes (overdue detection).
+  useEffect(() => {
+    const iv = setInterval(() => setNowTick(Date.now()), 60_000);
+    return () => clearInterval(iv);
+  }, []);
+
+  const smartColumns = useMemo(
+    () => buildSmartColumns(columns, tasks, plannedPeriod, customDate, t as any, new Date(nowTick)),
+    [columns, tasks, plannedPeriod, customDate, t, nowTick]
+  );
+
+  const plannedColId = useMemo(() => smartColumns.find((c) => c.kind === 'planned')?.physicalId ?? null, [smartColumns]);
+  const inProgressColId = useMemo(() => smartColumns.find((c) => c.kind === 'physical')?.physicalId ?? null, [smartColumns]);
+  const doneColId = useMemo(() => smartColumns.find((c) => c.kind === 'done')?.physicalId ?? null, [smartColumns]);
 
   const sensors = useSensors(
     useSensor(PointerSensor, {
@@ -357,13 +495,14 @@ const KanbanBoard = memo(({
     setActiveId(null);
 
     if (over && active.id !== over.id) {
+      const isPhysical = (id: string) => columns.some((col) => col.id === id);
+      if (!isPhysical(active.id as string) || !isPhysical(over.id as string)) return;
       const oldIndex = columns.findIndex((col) => col.id === active.id);
       const newIndex = columns.findIndex((col) => col.id === over.id);
-      
+
       const newColumns = arrayMove(columns, oldIndex, newIndex);
       onColumnsChange(newColumns);
-      
-      // Save order to localStorage
+
       if (boardId) {
         localStorage.setItem(`column_order_${boardId}`, JSON.stringify(newColumns.map(c => c.id)));
       }
@@ -373,19 +512,15 @@ const KanbanBoard = memo(({
   const checkScroll = () => {
     if (scrollRef.current) {
       const { scrollLeft, scrollWidth, offsetWidth } = scrollRef.current;
-      // Use 1px threshold and Math.ceil to handle sub-pixel rendering issues
       setCanScrollLeft(scrollLeft > 1);
       setCanScrollRight(Math.ceil(scrollLeft + offsetWidth) < scrollWidth - 1);
-      // On mobile each column is exactly one viewport wide (snap), so the
-      // active column follows the swipe position.
       if (breakpoint !== 'wide' && offsetWidth > 0) {
-        const idx = Math.min(Math.max(Math.round(scrollLeft / offsetWidth), 0), Math.max(columns.length - 1, 0));
+        const idx = Math.min(Math.max(Math.round(scrollLeft / offsetWidth), 0), Math.max(smartColumns.length - 1, 0));
         setActiveIdx((prev) => (prev === idx ? prev : idx));
       }
     }
   };
 
-  // Keep the active column tab visible in the tab strip.
   useEffect(() => {
     const el = tabsRef.current?.children[activeIdx] as HTMLElement | undefined;
     el?.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
@@ -397,30 +532,23 @@ const KanbanBoard = memo(({
     if (current) {
       current.addEventListener('scroll', checkScroll);
       window.addEventListener('resize', checkScroll);
-      
-      // Use ResizeObserver for more reliable scroll checking
       const resizeObserver = new ResizeObserver(() => {
         checkScroll();
       });
       resizeObserver.observe(current);
-      
       return () => {
         current.removeEventListener('scroll', checkScroll);
         window.removeEventListener('resize', checkScroll);
         resizeObserver.disconnect();
       };
     }
-  }, [columns, tasks]); // Added tasks to dependencies as it can change column height/layout
+  }, [columns, tasks]);
 
   const scrollBoard = (direction: 'left' | 'right') => {
     if (scrollRef.current) {
       const { offsetWidth } = scrollRef.current;
-      // On desktop, move by a bit more than one column width (around 350px)
-      // or by 80% of the view for large screens
       const scrollAmount = breakpoint === 'wide' ? Math.max(350, offsetWidth * 0.4) : offsetWidth * 0.8;
       scrollRef.current.scrollBy({ left: direction === 'left' ? -scrollAmount : scrollAmount, behavior: 'smooth' });
-      
-      // Force check after a short delay for smooth scroll completion
       setTimeout(checkScroll, 500);
     }
   };
@@ -442,7 +570,10 @@ const KanbanBoard = memo(({
     return defaults[name] ? t(defaults[name]) : name;
   };
 
-  const handleCreateTask = async (columnId: string) => {
+  /** Create a task inside a smart column: «Сегодня» pre-fills today's date. */
+  const handleCreateTask = async (smartCol: SmartColumn) => {
+    const columnId = smartCol.physicalId;
+    if (!columnId) return;
     const title = await showCustomPrompt(t('enter_task_title'));
     if (!title) return;
     if (!workspaceId || !boardId || !token) {
@@ -450,10 +581,16 @@ const KanbanBoard = memo(({
       if (window._showToast) window._showToast(t('init_error'), 'error');
       return;
     }
+    const body: any = { title, columnId, workspaceId, boardId, priority: 4 };
+    if (smartCol.kind === 'today') {
+      const endOfDay = new Date();
+      endOfDay.setHours(18, 0, 0, 0);
+      body.dueAt = endOfDay.toISOString();
+    }
     try {
       const response = await fetch(`${API_BASE_URL}/tasks`, {
         method: 'POST', headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title, columnId, workspaceId, boardId, priority: 4 })
+        body: JSON.stringify(body)
       });
       if (response.ok) {
         const newTask = await response.json();
@@ -462,8 +599,8 @@ const KanbanBoard = memo(({
         // @ts-ignore
         if (window._showToast) window._showToast(t('error'), 'error');
       }
-    } catch (err) { 
-      console.error(err); 
+    } catch (err) {
+      console.error(err);
       // @ts-ignore
       if (window._showToast) window._showToast(t('error'), 'error');
     }
@@ -492,8 +629,8 @@ const KanbanBoard = memo(({
         // @ts-ignore
         if (window._showToast) window._showToast(t('error'), 'error');
       }
-    } catch (err) { 
-      console.error(err); 
+    } catch (err) {
+      console.error(err);
       // @ts-ignore
       if (window._showToast) window._showToast(t('error'), 'error');
     }
@@ -520,16 +657,16 @@ const KanbanBoard = memo(({
   };
 
   useEffect(() => {
-    // The mobile FAB creates a task in the column currently on screen.
     (window as any)._triggerCreateTask = () => {
-      if (columns.length > 0) handleCreateTask((columns[activeIdx] || columns[0]).id);
+      const target = smartColumns.find((c) => c.kind === 'today') || smartColumns.find((c) => c.physicalId);
+      if (target) handleCreateTask(target);
     };
     (window as any)._triggerCreateColumn = () => handleCreateColumn();
     return () => {
       (window as any)._triggerCreateTask = undefined;
       (window as any)._triggerCreateColumn = undefined;
     };
-  }, [columns, boardId, tasks, activeIdx]);
+  }, [smartColumns, boardId, tasks]);
 
   useEffect(() => {
     if (editingColumnId && inputRef.current) { inputRef.current.focus(); inputRef.current.select(); }
@@ -541,24 +678,19 @@ const KanbanBoard = memo(({
     setEditingColumnId(null);
   };
 
-  const handleUpdateTaskColumn = async (taskId: string, newColumnId: string) => {
-    const task = tasks.find(t => t.id === taskId);
-    if (!task || task.columnId === newColumnId) return;
-
-    // Trigger haptic feedback
+  const patchTask = async (taskId: string, updates: any) => {
     if (window.Telegram?.WebApp?.HapticFeedback) {
       window.Telegram.WebApp.HapticFeedback.impactOccurred('medium');
     }
-
-    const oldTasks = [...tasks];
-    onTasksChange(tasks.map(t => t.id === taskId ? { ...t, columnId: newColumnId } : t));
-    try {
-      const response = await fetch(`${API_BASE_URL}/tasks/${taskId}`, {
-        method: 'PATCH', headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ columnId: newColumnId })
-      });
-      if (!response.ok) { onTasksChange(oldTasks); await showCustomAlert(t('failed_to_move_task')); }
-    } catch (err) { console.error(err); onTasksChange(oldTasks); }
+    if (onTaskPatch) {
+      await onTaskPatch(taskId, updates);
+      return;
+    }
+    // Fallback without the optimistic hook (should not happen in the app).
+    await fetch(`${API_BASE_URL}/tasks/${taskId}`, {
+      method: 'PATCH', headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(updates)
+    });
   };
 
   const onDragStart = (e: React.DragEvent, taskId: string) => {
@@ -571,17 +703,116 @@ const KanbanBoard = memo(({
   const onDragEnd = (e: React.DragEvent) => { (e.currentTarget as HTMLElement).style.opacity = '1'; };
   const onDragOver = (e: React.DragEvent) => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; (e.currentTarget as HTMLElement).classList.add('bg-brand-accent/5'); };
   const onDragLeave = (e: React.DragEvent) => { (e.currentTarget as HTMLElement).classList.remove('bg-brand-accent/5'); };
-  const onDrop = (e: React.DragEvent, columnId: string) => {
+  const onDrop = (e: React.DragEvent, smartCol: SmartColumn) => {
     e.preventDefault();
     (e.currentTarget as HTMLElement).classList.remove('bg-brand-accent/5');
     const taskId = e.dataTransfer.getData('taskId');
-    if (taskId) handleUpdateTaskColumn(taskId, columnId);
+    if (!taskId || !smartCol.physicalId) return;
+    const task = tasks.find((x) => x.id === taskId);
+    if (!task) return;
+    const updates: any = {};
+    if (task.columnId !== smartCol.physicalId) updates.columnId = smartCol.physicalId;
+    if (smartCol.kind === 'today' && dueInfo(task.dueAt, t as any).bucket !== 'today') {
+      const endOfDay = new Date();
+      endOfDay.setHours(18, 0, 0, 0);
+      updates.dueAt = endOfDay.toISOString();
+    }
+    if (Object.keys(updates).length > 0) patchTask(taskId, updates);
+  };
+
+  // ---- Quick actions menu ----------------------------------------------------
+
+  const closeMenu = () => { setQuickMenu(null); setDueEditing(false); };
+
+  const quickAction = async (fn: () => Promise<void>) => {
+    closeMenu();
+    await fn();
+  };
+
+  const QuickMenu = () => {
+    if (!quickMenu) return null;
+    const { task } = quickMenu;
+    const MENU_W = 260;
+    const left = Math.min(Math.max(8, quickMenu.x - MENU_W + 20), window.innerWidth - MENU_W - 8);
+    const top = Math.min(quickMenu.y + 8, window.innerHeight - 380);
+    const isDoneTask = task.columnId === doneColId;
+
+    const tomorrow = () => {
+      const d = task.dueAt ? new Date(task.dueAt) : new Date();
+      const target = new Date();
+      target.setDate(target.getDate() + 1);
+      target.setHours(task.dueAt ? d.getHours() : 10, task.dueAt ? d.getMinutes() : 0, 0, 0);
+      return target.toISOString();
+    };
+
+    const items: { icon: any; label: string; danger?: boolean; hidden?: boolean; onClick: () => void }[] = [
+      { icon: Play, label: t('qa_start'), hidden: isDoneTask || task.columnId === inProgressColId || !inProgressColId, onClick: () => quickAction(() => patchTask(task.id, { columnId: inProgressColId })) },
+      { icon: CheckCircle2, label: t('qa_complete'), hidden: isDoneTask || !doneColId, onClick: () => quickAction(() => patchTask(task.id, { columnId: doneColId })) },
+      { icon: CalendarClock, label: t('qa_tomorrow'), hidden: isDoneTask, onClick: () => quickAction(() => patchTask(task.id, { dueAt: tomorrow() })) },
+      { icon: Undo2, label: t('qa_to_planned'), hidden: isDoneTask || task.columnId === plannedColId || !plannedColId, onClick: () => quickAction(() => patchTask(task.id, { columnId: plannedColId })) },
+      { icon: ExternalLink, label: t('qa_open'), onClick: () => { closeMenu(); onSelectTask(task); } },
+      { icon: Trash2, label: t('qa_delete'), danger: true, onClick: async () => { closeMenu(); if (await showCustomConfirm(t('confirm_delete_task'))) await onTaskDelete?.(task.id); } },
+    ];
+
+    return createPortal(
+      <>
+        <div className="fixed inset-0 z-[140] bg-brand-text/10 backdrop-blur-[2px]" onClick={closeMenu} />
+        <motion.div
+          initial={{ opacity: 0, scale: 0.95, y: 4 }} animate={{ opacity: 1, scale: 1, y: 0 }}
+          transition={{ duration: 0.12 }}
+          style={{ top, left, width: MENU_W }}
+          className="fixed z-[150] bg-surface border border-brand-border/60 rounded-[24px] shadow-brand-2xl p-2 overflow-hidden"
+        >
+          <p className="px-4 pt-3 pb-2 text-[10px] font-medium text-brand-muted/60 truncate">{task.title}</p>
+          {items.filter((i) => !i.hidden).map((item) => (
+            <button
+              key={item.label}
+              onClick={item.onClick}
+              className={cn(
+                "w-full px-4 py-3 flex items-center gap-3 rounded-2xl text-left text-[12px] font-medium transition-all",
+                item.danger ? "text-brand-danger hover:bg-brand-danger/5" : "text-brand-text hover:bg-brand-accent/5 hover:text-brand-accent"
+              )}
+            >
+              <item.icon size={16} className="shrink-0" />
+              {item.label}
+            </button>
+          ))}
+          {/* Изменить срок — inline datetime editor */}
+          {!isDoneTask && (
+            dueEditing ? (
+              <div className="px-3 py-2">
+                <input
+                  type="datetime-local"
+                  autoFocus
+                  defaultValue={task.dueAt ? (() => { const d = new Date(task.dueAt); const p = (n: number) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; })() : ''}
+                  onChange={(e) => {
+                    if (!e.target.value) return;
+                    const iso = new Date(e.target.value).toISOString();
+                    quickAction(() => patchTask(task.id, { dueAt: iso }));
+                  }}
+                  className="w-full bg-surface2 border border-brand-border/60 rounded-xl px-3 py-2.5 text-[12px] text-brand-text outline-none focus:border-brand-accent"
+                />
+              </div>
+            ) : (
+              <button
+                onClick={() => setDueEditing(true)}
+                className="w-full px-4 py-3 flex items-center gap-3 rounded-2xl text-left text-[12px] font-medium text-brand-text hover:bg-brand-accent/5 hover:text-brand-accent transition-all"
+              >
+                <Calendar size={16} className="shrink-0" />
+                {t('qa_change_due')}
+              </button>
+            )
+          )}
+        </motion.div>
+      </>,
+      document.body
+    );
   };
 
   const BulkActionBar = () => (
     <AnimatePresence>
       {isBulkMode && (
-        <motion.div 
+        <motion.div
           initial={{ y: 100, x: '-50%' }}
           animate={{ y: 0, x: '-50%' }}
           exit={{ y: 100, x: '-50%' }}
@@ -594,12 +825,11 @@ const KanbanBoard = memo(({
               <span className="text-lg font-medium">{selectedTaskIds.length}</span>
             </div>
           </div>
-          
+
           <div className="flex items-center gap-2">
-            <button 
+            <button
               onClick={async () => {
                 if (!await showCustomConfirm(t('confirm_delete_selected'))) return;
-                // Simplified for now: sequential deletes. In production, we'd want a bulk API.
                 for (const id of selectedTaskIds) {
                   await fetch(`${API_BASE_URL}/tasks/${id}`, {
                     method: 'DELETE', headers: { 'Authorization': `Bearer ${token}` }
@@ -613,7 +843,7 @@ const KanbanBoard = memo(({
             >
               <Trash2 size={20} />
             </button>
-            
+
             <div className="relative group">
               <button className="h-12 px-6 rounded-2xl bg-brand-accent text-white font-medium text-xs uppercase tracking-widest flex items-center gap-3 shadow-brand hover:scale-[1.02] active:scale-95 transition-all">
                 {t('move_to')} <ChevronDown size={16} />
@@ -650,7 +880,7 @@ const KanbanBoard = memo(({
     <div className="relative h-full flex flex-col overflow-hidden group/board">
       {/* Global Desktop Navigation Arrows */}
       {breakpoint === 'wide' && canScrollLeft && (
-        <button 
+        <button
           onClick={() => scrollBoard('left')}
           className="absolute left-4 top-1/2 -translate-y-1/2 w-14 h-14 flex items-center justify-center rounded-2xl bg-surface/90 backdrop-blur-xl border border-brand-border/40 shadow-brand-xl hover:bg-brand-accent hover:text-white transition-all z-30 active:scale-90"
         >
@@ -658,7 +888,7 @@ const KanbanBoard = memo(({
         </button>
       )}
       {breakpoint === 'wide' && canScrollRight && (
-        <button 
+        <button
           onClick={() => scrollBoard('right')}
           className="absolute right-4 top-1/2 -translate-y-1/2 w-14 h-14 flex items-center justify-center rounded-2xl bg-surface/90 backdrop-blur-xl border border-brand-border/40 shadow-brand-xl hover:bg-brand-accent hover:text-white transition-all z-30 active:scale-90"
         >
@@ -668,11 +898,11 @@ const KanbanBoard = memo(({
 
       {/* Mobile column switcher: swipe stays the primary gesture, the tab
           strip shows where you are and jumps on tap — nothing overlays cards. */}
-      {breakpoint !== 'wide' && columns.length > 0 && (
+      {breakpoint !== 'wide' && smartColumns.length > 1 && (
         <div ref={tabsRef} className="flex gap-2 px-6 pt-1 pb-3 overflow-x-auto scrollbar-hide shrink-0">
-          {columns.map((col, i) => {
-            const count = tasks.filter((task) => task.columnId === col.id).length;
+          {smartColumns.map((col, i) => {
             const active = i === activeIdx;
+            const isOver = col.kind === 'overdue';
             return (
               <button
                 key={col.id}
@@ -680,28 +910,20 @@ const KanbanBoard = memo(({
                 className={cn(
                   "flex items-center gap-2 pl-4 pr-2 py-2 rounded-full border whitespace-nowrap transition-all active:scale-95 text-[11px] font-medium uppercase tracking-wider",
                   active
-                    ? "bg-brand-accent text-white border-transparent shadow-brand-sm"
-                    : "bg-surface text-brand-muted border-brand-border/60"
+                    ? isOver ? "bg-red-500 text-white border-transparent shadow-brand-sm" : "bg-brand-accent text-white border-transparent shadow-brand-sm"
+                    : isOver ? "bg-red-500/10 text-red-500 border-red-500/30" : "bg-surface text-brand-muted border-brand-border/60"
                 )}
               >
                 {translateColumnName(col.name)}
                 <span className={cn(
                   "min-w-[20px] h-5 px-1.5 rounded-full text-[10px] font-semibold flex items-center justify-center",
-                  active ? "bg-white/25" : "bg-surface2 text-brand-muted/70"
+                  active ? "bg-white/25" : isOver ? "bg-red-500/15" : "bg-surface2 text-brand-muted/70"
                 )}>
-                  {count}
+                  {col.tasks.length}
                 </span>
               </button>
             );
           })}
-          {/* Column creation moved here from the FAB (FAB now adds a task). */}
-          <button
-            onClick={handleCreateColumn}
-            title={t('add_column')}
-            className="w-9 h-9 shrink-0 rounded-full border border-dashed border-brand-border/80 bg-surface text-brand-muted flex items-center justify-center active:scale-90 transition-all hover:text-brand-accent hover:border-brand-accent/50"
-          >
-            <Plus size={16} />
-          </button>
         </div>
       )}
 
@@ -712,19 +934,19 @@ const KanbanBoard = memo(({
         onDragEnd={handleDragEnd}
         modifiers={[restrictToHorizontalAxis]}
       >
-        <div 
+        <div
           ref={scrollRef}
           onScroll={checkScroll}
           className={cn(
-            "flex overflow-x-auto pb-12 h-full scroll-smooth", 
+            "flex overflow-x-auto pb-12 h-full scroll-smooth",
             breakpoint === 'wide' ? "gap-6 px-4 custom-scrollbar" : "gap-0 px-0 snap-x snap-mandatory scrollbar-hide"
           )}
         >
-          <SortableContext items={columns.map(c => c.id)} strategy={horizontalListSortingStrategy}>
-            {columns.map((column) => (
+          <SortableContext items={smartColumns.map(c => c.id)} strategy={horizontalListSortingStrategy}>
+            {smartColumns.map((smartCol) => (
               <SortableColumn
-                key={column.id}
-                column={column}
+                key={smartCol.id}
+                smartCol={smartCol}
                 breakpoint={breakpoint}
                 boardColor={boardColor}
                 editingColumnId={editingColumnId}
@@ -734,7 +956,6 @@ const KanbanBoard = memo(({
                 startEditingColumn={startEditingColumn}
                 handleDeleteColumn={handleDeleteColumn}
                 handleCreateTask={handleCreateTask}
-                tasks={tasks}
                 onDragOver={onDragOver}
                 onDragLeave={onDragLeave}
                 onDrop={onDrop}
@@ -748,6 +969,11 @@ const KanbanBoard = memo(({
                 onDragStart={onDragStart}
                 onDragEnd={onDragEnd}
                 setIsBulkMode={setIsBulkMode}
+                onQuickMenu={(task: any, x: number, y: number) => setQuickMenu({ task, x, y })}
+                plannedPeriod={plannedPeriod}
+                setPlannedPeriod={setPlannedPeriod}
+                customDate={customDate}
+                setCustomDate={setCustomDate}
               />
             ))}
           </SortableContext>
@@ -764,36 +990,47 @@ const KanbanBoard = memo(({
         }}>
           {activeId ? (
             <div className="w-[320px] opacity-80 pointer-events-none">
-              <SortableColumn
-                column={columns.find(c => c.id === activeId)}
-                breakpoint={breakpoint}
-                boardColor={boardColor}
-                editingColumnId={null}
-                tempColumnName=""
-                setTempColumnName={() => {}}
-                saveColumnName={() => {}}
-                startEditingColumn={() => {}}
-                handleDeleteColumn={() => {}}
-                handleCreateTask={() => {}}
-                tasks={tasks}
-                onDragOver={() => {}}
-                onDragLeave={() => {}}
-                onDrop={() => {}}
-                translateColumnName={translateColumnName}
-                t={t}
-                inputRef={null}
-                selectedTaskIds={selectedTaskIds}
-                isBulkMode={isBulkMode}
-                onSelectTask={onSelectTask}
-                setSelectedTaskIds={setSelectedTaskIds}
-                onDragStart={onDragStart}
-                onDragEnd={onDragEnd}
-                setIsBulkMode={setIsBulkMode}
-              />
+              {(() => {
+                const col = smartColumns.find(c => c.id === activeId);
+                if (!col) return null;
+                return (
+                  <SortableColumn
+                    smartCol={col}
+                    breakpoint={breakpoint}
+                    boardColor={boardColor}
+                    editingColumnId={null}
+                    tempColumnName=""
+                    setTempColumnName={() => {}}
+                    saveColumnName={() => {}}
+                    startEditingColumn={() => {}}
+                    handleDeleteColumn={() => {}}
+                    handleCreateTask={() => {}}
+                    onDragOver={() => {}}
+                    onDragLeave={() => {}}
+                    onDrop={() => {}}
+                    translateColumnName={translateColumnName}
+                    t={t}
+                    inputRef={null}
+                    selectedTaskIds={selectedTaskIds}
+                    isBulkMode={isBulkMode}
+                    onSelectTask={onSelectTask}
+                    setSelectedTaskIds={setSelectedTaskIds}
+                    onDragStart={onDragStart}
+                    onDragEnd={onDragEnd}
+                    setIsBulkMode={setIsBulkMode}
+                    onQuickMenu={() => {}}
+                    plannedPeriod={plannedPeriod}
+                    setPlannedPeriod={() => {}}
+                    customDate={customDate}
+                    setCustomDate={() => {}}
+                  />
+                );
+              })()}
             </div>
           ) : null}
         </DragOverlay>
       </DndContext>
+      <QuickMenu />
       <BulkActionBar />
     </div>
   );

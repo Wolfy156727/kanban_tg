@@ -2,7 +2,8 @@ import prisma from '../utils/prisma';
 import { Telegraf } from 'telegraf';
 import { renderReminderText, getVoiceTaskCardButtons, getTaskCardButtons } from '../utils/renderTaskCard';
 import { WebPushService } from './WebPushService';
-import { resolveUserTz, formatDateTimeInTz } from '../utils/tz';
+import { resolveUserTz, formatDateTimeInTz, todayRange } from '../utils/tz';
+import { buildTodayPlan } from './TodayPlan';
 
 const MINI_APP_URL = process.env.MINI_APP_URL || '';
 const MAX_SEND_ATTEMPTS = 3;
@@ -150,6 +151,56 @@ export class ReminderWorker {
     }
   }
 
+  /**
+   * Morning digest: once per user per day, at their local digestTime.
+   * Sent only when there is something to show; skipped (but marked) when the
+   * window was missed by more than 3h — nobody wants a "morning" plan at 6pm.
+   */
+  async checkMorningDigest() {
+    const users = await prisma.user.findMany({ where: { digestEnabled: true } });
+    const now = new Date();
+
+    for (const user of users) {
+      try {
+        const tz = resolveUserTz(user.tz);
+        const { start } = todayRange(tz);
+        if (user.digestLastSentAt && user.digestLastSentAt >= start) continue; // already today
+
+        const [h, m] = (user.digestTime || '09:00').split(':').map(Number);
+        const digestAt = new Date(start.getTime() + (h * 60 + (m || 0)) * 60_000);
+        if (now < digestAt) continue;
+
+        const withinWindow = now.getTime() - digestAt.getTime() < 3 * 3600_000;
+        if (withinWindow) {
+          const plan = await buildTodayPlan(user.id, tz);
+          if (plan) {
+            const c = plan.counts;
+            const parts: string[] = [];
+            if (c.overdue > 0) parts.push(`🔥 просрочено: ${c.overdue}`);
+            if (c.timed > 0) parts.push(`⏰ по времени: ${c.timed}`);
+            if (c.untimed > 0) parts.push(`📌 без времени: ${c.untimed}`);
+            const text =
+              `☀️ <b>Доброе утро!</b> Задач на сегодня: <b>${c.total}</b>\n` +
+              `<i>${parts.join('  ·  ')}</i>\n\n${plan.text}\n\n` +
+              '<i>Настройки сводки: /digest</i>';
+            await this.sendWithTimeout(user.id.toString(), text, undefined);
+            await WebPushService.sendToUser(user.id, {
+              title: '☀️ План на сегодня',
+              body: `Задач: ${c.total}` + (c.overdue ? `, просрочено: ${c.overdue}` : ''),
+              url: MINI_APP_URL,
+              tag: 'digest',
+            });
+          }
+        }
+        await prisma.user.update({ where: { id: user.id }, data: { digestLastSentAt: now } });
+      } catch (err) {
+        console.error(`[ReminderWorker] digest for ${user.id} failed:`, err);
+        // Mark as sent anyway so a broken user doesn't retry every 30s all day.
+        await prisma.user.update({ where: { id: user.id }, data: { digestLastSentAt: now } }).catch(() => {});
+      }
+    }
+  }
+
   /** Move tasks to the archive one week after they were completed. */
   async checkAutoArchive() {
     // Backfill: tasks finished before completedAt existed start their 7-day
@@ -179,6 +230,7 @@ export class ReminderWorker {
       this.checkReminders().catch((e) => console.error('[ReminderWorker] checkReminders failed:', e));
       this.checkOverdue().catch((e) => console.error('[ReminderWorker] checkOverdue failed:', e));
       this.checkAutoArchive().catch((e) => console.error('[ReminderWorker] checkAutoArchive failed:', e));
+      this.checkMorningDigest().catch((e) => console.error('[ReminderWorker] checkMorningDigest failed:', e));
     };
     tick(); // run immediately on startup
     setInterval(tick, 30000); // then every 30s
