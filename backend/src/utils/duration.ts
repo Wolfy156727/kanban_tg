@@ -26,7 +26,9 @@ export function parseDurationToMs(input: string): number | null {
     num = parseFloat(digit[0].replace(',', '.'));
   } else {
     for (const [w, n] of Object.entries(WORD_NUMBERS)) {
-      if (new RegExp('\\b' + w + '\\b').test(t)) { num = n; break; }
+      // JS \b is ASCII-only and never matches around Cyrillic — use explicit
+      // non-letter (or string edge) boundaries instead.
+      if (new RegExp('(^|[^а-яёa-z])' + w + '([^а-яёa-z]|$)', 'i').test(t)) { num = n; break; }
     }
   }
 

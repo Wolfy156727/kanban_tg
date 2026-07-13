@@ -1,0 +1,64 @@
+name: Deploy
+
+# Deploys on a version tag (e.g. `git tag v1.1.0 && git push --tags`).
+# Requires repo secrets: SSH_HOST, SSH_USER, SSH_KEY (private key).
+on:
+  push:
+    tags: ['v*']
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Build frontend
+        working-directory: frontend
+        run: npm ci && npm run build
+
+      - name: Build backend
+        working-directory: backend
+        run: npm ci && npx prisma generate && npm run build
+
+      - name: Package
+        run: |
+          mkdir -p pkg/backend/dist pkg/backend/prisma pkg/frontend/dist
+          cp -r backend/dist/* pkg/backend/dist/
+          cp backend/prisma/schema.prisma pkg/backend/prisma/
+          cp backend/package.json pkg/backend/
+          cp -r frontend/dist/* pkg/frontend/dist/
+          tar -czf deploy.tar.gz -C pkg .
+
+      - name: Upload & release
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USER }}
+          key: ${{ secrets.SSH_KEY }}
+          source: deploy.tar.gz
+          target: /root/
+
+      - name: Deploy on server
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USER }}
+          key: ${{ secrets.SSH_KEY }}
+          script: |
+            set -e
+            sudo -u postgres pg_dump tg_task | gzip > /root/tg_task_db_backup_$(date +%F-%H%M).sql.gz
+            cd /root/tg-task
+            mv backend/dist backend/dist.prev.$(date +%s) || true
+            mv frontend/dist frontend/dist.prev.$(date +%s) || true
+            tar -xzf /root/deploy.tar.gz -C /root/tg-task
+            cd backend
+            npm install --omit=dev --no-audit --no-fund
+            npx prisma generate
+            npx prisma migrate deploy || npx prisma db push --skip-generate
+            pm2 restart tg-task --update-env
+            sleep 3
+            curl -fsS http://127.0.0.1:3003/api/v1/health

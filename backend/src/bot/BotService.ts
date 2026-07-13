@@ -6,6 +6,7 @@ import { MistralService, isMistralConfigured, AgentResultSchema, AgentResult } f
 import { VoiceTaskService } from '../services/VoiceTaskService';
 import { BotAccessService } from '../services/BotAccessService';
 import { BotStateService } from '../services/BotStateService';
+import { PlanService } from '../services/PlanService';
 import { AuditService } from '../services/AuditService';
 import { AuthService } from '../services/AuthService';
 import prisma from '../utils/prisma';
@@ -260,6 +261,20 @@ export class BotService {
 
     this.bot.command('help', (ctx) => this.sendHelp(ctx));
 
+    this.bot.command('privacy', async (ctx) => {
+      const ttl = parseInt(process.env.TRANSCRIPT_TTL_DAYS || '30', 10);
+      await ctx.reply(
+        '🔒 <b>Как хранятся ваши данные</b>\n\n' +
+        '• Задачи и доски хранятся на нашем сервере (PostgreSQL) и видны только участникам вашего workspace.\n' +
+        `• Расшифровки голосовых удаляются автоматически через ${ttl > 0 ? `${ttl} дн.` : '—'} после создания задачи; сама задача остаётся.\n` +
+        '• Аудио не сохраняется: файл распознаётся и сразу отбрасывается.\n' +
+        '• Для распознавания речи текст передаётся в Mistral AI (обработка по их политике, без обучения на ваших данных).\n' +
+        '• Удаление задачи стирает её содержимое; «Удалить навсегда» — безвозвратно.\n\n' +
+        'Вопросы и запросы на удаление данных — администратору.',
+        { parse_mode: 'HTML' }
+      );
+    });
+
     // Main-menu buttons under /start.
     this.bot.action('m=today', async (ctx: any) => { await ctx.answerCbQuery(); await this.sendToday(ctx); });
     this.bot.action('m=tz', async (ctx: any) => { await ctx.answerCbQuery(); await this.sendTzInfo(ctx); });
@@ -268,6 +283,43 @@ export class BotService {
     this.bot.action('m=addtoday', async (ctx: any) => {
       await ctx.answerCbQuery();
       await ctx.reply('🎙 Надиктуйте голосом или напишите текстом — поставлю задачу на сегодня.\nНапример: «сегодня в 16:00 позвонить Ивану».');
+    });
+
+    // ---- Pro plan (Telegram Stars) ----
+
+    const sendProInvoice = async (ctx: any) => {
+      await ctx.replyWithInvoice({
+        title: 'TG-Task Pro — 30 дней',
+        description: 'Безлимитные голосовые задачи на месяц.',
+        payload: 'pro-30d',
+        provider_token: '', // Telegram Stars need no provider
+        currency: 'XTR',
+        prices: [{ label: 'Pro на 30 дней', amount: PlanService.proPriceStars() }],
+      });
+    };
+
+    this.bot.command('pro', async (ctx) => {
+      const isPro = await PlanService.isPro(BigInt(ctx.from.id));
+      if (isPro) {
+        const u = await prisma.user.findUnique({ where: { id: BigInt(ctx.from.id) }, select: { planUntil: true } });
+        await ctx.reply(`⭐ У вас Pro до ${u?.planUntil?.toLocaleDateString('ru-RU')} — голосовые без ограничений.`);
+        return;
+      }
+      await sendProInvoice(ctx);
+    });
+
+    this.bot.action('m=buypro', async (ctx: any) => {
+      await ctx.answerCbQuery();
+      await sendProInvoice(ctx);
+    });
+
+    this.bot.on('pre_checkout_query', async (ctx: any) => {
+      await ctx.answerPreCheckoutQuery(true).catch(() => {});
+    });
+
+    this.bot.on(message('successful_payment'), async (ctx: any) => {
+      const until = await PlanService.activatePro(BigInt(ctx.from.id), 30);
+      await ctx.reply(`🎉 Pro активирован до ${until.toLocaleDateString('ru-RU')}!\nГолосовые задачи — без ограничений. Спасибо за поддержку!`);
     });
 
     this.bot.command('app', (ctx) => this.sendAppLink(ctx));
@@ -694,15 +746,43 @@ export class BotService {
     return resolveUserTz(user?.tz);
   }
 
+  // ---- Voice processing queue ----------------------------------------------
+  // Transcribe+analyse takes seconds; the update handler must not hold the
+  // webhook/polling loop hostage. Jobs run with limited concurrency so a
+  // burst of voice notes doesn't stampede the Mistral API.
+  private voiceQueue: Array<() => Promise<void>> = [];
+  private voiceActive = 0;
+  private static readonly VOICE_CONCURRENCY = 2;
+
+  private enqueueVoice(job: () => Promise<void>) {
+    this.voiceQueue.push(job);
+    this.pumpVoiceQueue();
+  }
+
+  private pumpVoiceQueue() {
+    while (this.voiceActive < BotService.VOICE_CONCURRENCY && this.voiceQueue.length > 0) {
+      const job = this.voiceQueue.shift()!;
+      this.voiceActive++;
+      job()
+        .catch((err) => console.error('[VOICE] queued job failed:', err))
+        .finally(() => {
+          this.voiceActive--;
+          this.pumpVoiceQueue();
+        });
+    }
+  }
+
   private setupVoiceHandlers() {
-    // Voice or audio message -> task
-    const onAudio = async (ctx: any) => {
-      try {
-        await this.handleVoiceMessage(ctx);
-      } catch (err) {
-        console.error('[VOICE] handler error:', err);
-        try { await ctx.reply('Произошла ошибка при обработке голосового сообщения.'); } catch {}
-      }
+    // Voice or audio message -> task (queued; the update handler returns fast)
+    const onAudio = (ctx: any) => {
+      this.enqueueVoice(async () => {
+        try {
+          await this.handleVoiceMessage(ctx);
+        } catch (err) {
+          console.error('[VOICE] handler error:', err);
+          try { await ctx.reply('Произошла ошибка при обработке голосового сообщения.'); } catch {}
+        }
+      });
     };
     this.bot.on(message('voice'), onAudio);
     this.bot.on(message('audio'), onAudio);
@@ -872,6 +952,17 @@ export class BotService {
 
     if (!isMistralConfigured()) {
       await ctx.reply('AI-модуль не настроен (отсутствует MISTRAL_API_KEY). Сообщите администратору.');
+      return;
+    }
+
+    // Daily voice allowance on the free plan (speech recognition costs money).
+    const quota = await PlanService.consumeVoice(BigInt(userId), await this.userTz(userId));
+    if (!quota.allowed) {
+      await ctx.reply(
+        `🎙 Дневной лимит голосовых задач исчерпан (${quota.limit} в день на бесплатном тарифе).\n` +
+        'Лимит обновится завтра — или подключите Pro без ограничений.',
+        { reply_markup: { inline_keyboard: [[{ text: `⭐ Pro — ${PlanService.proPriceStars()} Stars/мес`, callback_data: 'm=buypro' }]] } }
+      );
       return;
     }
 

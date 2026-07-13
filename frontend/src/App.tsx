@@ -14,6 +14,7 @@ import TeamManagement from './components/TeamManagement';
 import AnalyticsView from './components/AnalyticsView';
 import ArchiveView from './components/ArchiveView';
 import BoardSwitcher from './components/BoardSwitcher';
+import Onboarding, { shouldShowOnboarding } from './components/Onboarding';
 import VoiceTaskButton from './components/VoiceTaskButton';
 import LanguageSwitcher from './components/LanguageSwitcher';
 import { DialogContainer, showCustomPrompt } from './components/Dialogs';
@@ -38,6 +39,7 @@ function App() {
   // in a standalone PWA / browser there are none, so don't reserve that space.
   const isTelegram = !!(window as any).Telegram?.WebApp?.initData;
   const [isHeaderDropdownOpen, setIsHeaderDropdownOpen] = useState(false);
+  const [showOnboarding, setShowOnboarding] = useState(shouldShowOnboarding);
 
   const {
     user, workspaceId, boardId, token, loading, error, activeTab, setActiveTab,
@@ -249,6 +251,11 @@ function App() {
             </nav>
           </>
         )}
+        <AnimatePresence>
+          {showOnboarding && token && !loading && (
+            <Onboarding onDone={() => setShowOnboarding(false)} />
+          )}
+        </AnimatePresence>
         <AnimatePresence>
           {contextLoading && (
             <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-[150] flex items-center justify-center bg-brand-text/20 backdrop-blur-sm">

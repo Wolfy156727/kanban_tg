@@ -36,17 +36,39 @@ const PORT = process.env.PORT || 3001;
 
 async function main() {
   try {
-    // Start Bot (Polling for development)
     if (process.env.TELEGRAM_BOT_TOKEN && process.env.TELEGRAM_BOT_TOKEN !== 'YOUR_BOT_TOKEN') {
-      console.log('Starting Telegram Bot...');
-      // IMPORTANT: bot.launch() in long-polling mode does NOT resolve until the
-      // bot stops, so the background workers must be started independently —
-      // never inside .then(), or they would never run.
-      botService.launch()
-        .then(() => console.log('Telegram Bot launch() resolved (bot stopped)'))
-        .catch((err) => console.error('CRITICAL: Failed to launch Telegram Bot:', err));
+      const webhookSecret = process.env.BOT_WEBHOOK_SECRET;
+      const miniAppUrl = (process.env.MINI_APP_URL || '').replace(/\/$/, '');
 
-      console.log('Telegram Bot polling started');
+      if (process.env.BOT_MODE === 'webhook' && webhookSecret && miniAppUrl) {
+        // Webhook mode: Telegram pushes updates over HTTPS — instant delivery,
+        // no idle long-poll connection. The path carries a secret and the
+        // header is verified on top of it.
+        const hookPath = `/api/v1/bot/${webhookSecret}`;
+        app.post(hookPath, (req, res) => {
+          if (req.get('x-telegram-bot-api-secret-token') !== webhookSecret) {
+            return res.sendStatus(403);
+          }
+          // ACK immediately; processing continues in the background
+          // (idempotency middleware handles Telegram redeliveries).
+          res.sendStatus(200);
+          bot.handleUpdate(req.body).catch((err: any) => console.error('handleUpdate failed:', err));
+        });
+        await bot.telegram.setWebhook(`${miniAppUrl}${hookPath}`, {
+          secret_token: webhookSecret,
+          drop_pending_updates: false,
+        });
+        console.log('Telegram Bot webhook registered');
+      } else {
+        console.log('Starting Telegram Bot (long polling)...');
+        // IMPORTANT: bot.launch() in long-polling mode does NOT resolve until
+        // the bot stops, so the workers must be started independently.
+        botService.launch()
+          .then(() => console.log('Telegram Bot launch() resolved (bot stopped)'))
+          .catch((err) => console.error('CRITICAL: Failed to launch Telegram Bot:', err));
+        console.log('Telegram Bot polling started');
+      }
+
       syncWorker.start();
       reminderWorker.start();
     } else {

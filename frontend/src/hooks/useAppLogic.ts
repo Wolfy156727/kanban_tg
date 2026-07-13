@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { apiFetch } from '../services/api';
+import { API_BASE_URL } from '../shared/config/api';
 
 export type ToastType = 'success' | 'error' | 'welcome';
 
@@ -330,18 +331,32 @@ export function useAppLogic() {
   useEffect(() => { initApp(); }, []);
 
   // Keep the board in sync with changes made outside the app (voice tasks,
-  // bot actions): refetch on focus/visibility and poll every 30s while visible.
+  // bot actions, teammates). Primary channel: SSE stream of board events;
+  // focus/visibility refetch + a slow poll remain as the safety net.
   useEffect(() => {
     if (!boardId || !token) return;
+    let debounce: ReturnType<typeof setTimeout> | null = null;
     const refresh = () => {
       if (document.visibilityState !== 'visible') return;
       if (searchQuery) return; // don't clobber active search results
       fetchBoardData(boardId, token);
     };
+    const refreshSoon = () => {
+      // Collapse bursts of events (bulk actions) into one refetch.
+      if (debounce) clearTimeout(debounce);
+      debounce = setTimeout(refresh, 400);
+    };
+
+    const base = API_BASE_URL.replace(/\/$/, '');
+    const es = new EventSource(`${base}/events?boardId=${encodeURIComponent(boardId)}&token=${encodeURIComponent(token)}`);
+    es.onmessage = refreshSoon;
+
     document.addEventListener('visibilitychange', refresh);
     window.addEventListener('focus', refresh);
-    const interval = setInterval(refresh, 30000);
+    const interval = setInterval(refresh, 90_000); // fallback if SSE silently dies
     return () => {
+      es.close();
+      if (debounce) clearTimeout(debounce);
       document.removeEventListener('visibilitychange', refresh);
       window.removeEventListener('focus', refresh);
       clearInterval(interval);

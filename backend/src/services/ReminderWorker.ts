@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import prisma from '../utils/prisma';
 import { Telegraf } from 'telegraf';
 import { renderReminderText, getVoiceTaskCardButtons, getTaskCardButtons } from '../utils/renderTaskCard';
@@ -225,12 +226,34 @@ export class ReminderWorker {
     }
   }
 
+  /**
+   * Privacy: raw voice transcripts (and the agent's parsed payload) are only
+   * needed while the task is fresh — strip them after TRANSCRIPT_TTL_DAYS
+   * (default 30, 0 disables). Runs at most once an hour.
+   */
+  private lastTranscriptCleanup = 0;
+  async checkTranscriptCleanup() {
+    if (Date.now() - this.lastTranscriptCleanup < 3600_000) return;
+    this.lastTranscriptCleanup = Date.now();
+    const ttlDays = parseInt(process.env.TRANSCRIPT_TTL_DAYS || '30', 10);
+    if (!Number.isFinite(ttlDays) || ttlDays <= 0) return;
+    const cutoff = new Date(Date.now() - ttlDays * 24 * 3600_000);
+    const result = await prisma.task.updateMany({
+      where: { transcript: { not: null }, createdAt: { lt: cutoff } },
+      data: { transcript: null, agentMeta: Prisma.DbNull },
+    });
+    if (result.count > 0) {
+      console.log(`[ReminderWorker] stripped transcripts from ${result.count} task(s) older than ${ttlDays}d`);
+    }
+  }
+
   start() {
     const tick = () => {
       this.checkReminders().catch((e) => console.error('[ReminderWorker] checkReminders failed:', e));
       this.checkOverdue().catch((e) => console.error('[ReminderWorker] checkOverdue failed:', e));
       this.checkAutoArchive().catch((e) => console.error('[ReminderWorker] checkAutoArchive failed:', e));
       this.checkMorningDigest().catch((e) => console.error('[ReminderWorker] checkMorningDigest failed:', e));
+      this.checkTranscriptCleanup().catch((e) => console.error('[ReminderWorker] transcript cleanup failed:', e));
     };
     tick(); // run immediately on startup
     setInterval(tick, 30000); // then every 30s

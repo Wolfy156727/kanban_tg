@@ -12,7 +12,10 @@ const app = express();
 
 // Security & Performance Middleware
 app.set('trust proxy', 1); // Trust first proxy (Nginx)
-app.use(compression());
+// Never compress the SSE stream — buffering would hold events back forever.
+app.use(compression({
+  filter: (req, res) => (req.path === '/api/v1/events' ? false : compression.filter(req, res)),
+}));
 app.use(pinoHttp({ logger }));
 
 const limiter = rateLimit({

@@ -4,6 +4,7 @@ import { AuthController } from './AuthController';
 import { WorkspaceController } from './WorkspaceController';
 import { BoardController } from './BoardController';
 import { PushController } from './PushController';
+import { EventsController } from './EventsController';
 import { VoiceController } from './VoiceController';
 import { authMiddleware } from './middleware';
 import { upload, voiceUpload } from './multer';
@@ -13,6 +14,8 @@ const router = Router();
 // Public routes
 router.post('/auth/login', AuthController.login);
 router.get('/health', (req, res) => res.json({ status: 'ok', version: '1.0.2' }));
+// SSE live board updates (auth via ?token= — EventSource can't set headers)
+router.get('/events', EventsController.stream);
 
 // Protected routes
 router.use(authMiddleware);

@@ -12,6 +12,7 @@ temp.env
 temp_nginx.conf
 deploy/backend/server.env
 scripts/
+.mcp.json
 backend/node_modules/
 frontend/node_modules/
 backend/dist/

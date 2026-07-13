@@ -2,6 +2,7 @@ import { Task } from '@prisma/client';
 import prisma from '../utils/prisma';
 import { z } from 'zod';
 import { AuditService } from './AuditService';
+import { BoardEvents } from './BoardEvents';
 
 export const CreateTaskSchema = z.object({
   workspaceId: z.string().uuid(),
@@ -102,6 +103,7 @@ export class TaskService {
     }
 
     await AuditService.emitEvent(data.workspaceId, 'task.created', { taskId: task.id });
+    BoardEvents.publish(task.boardId, { type: 'task.created', taskId: task.id });
 
     await this.syncReminders(task.id, task.dueAt, task.assigneeUserId, false, task.reminderAt);
 
@@ -168,6 +170,7 @@ export class TaskService {
     }
 
     await AuditService.emitEvent(task.workspaceId, 'task.updated', { taskId: task.id });
+    BoardEvents.publish(task.boardId, { type: 'task.updated', taskId: task.id });
 
     // Recurrence logic...
     if (task.column.isDone && !oldTask.column.isDone && task.recurrence) {
@@ -204,6 +207,7 @@ export class TaskService {
       taskId: task.id,
       actorUserId: actorUserId?.toString(),
     });
+    BoardEvents.publish(task.boardId, { type: 'task.deleted', taskId: task.id });
     return task;
   }
 }
