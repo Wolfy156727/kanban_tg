@@ -240,6 +240,15 @@ export class BotService {
         '<i>«перенеси на понедельник», «приоритет срочный», «выполнено»</i>',
         { parse_mode: 'HTML', ...Markup.inlineKeyboard(this.mainMenuButtons(ctx)) }
       );
+      // Persistent one-tap button under the input field: the day plan on
+      // demand, whenever the user's morning actually starts.
+      await ctx.reply('Кнопка плана дня теперь всегда под строкой ввода 👇', {
+        reply_markup: {
+          keyboard: [[{ text: '🗓 План на сегодня' }]],
+          resize_keyboard: true,
+          is_persistent: true,
+        },
+      });
     });
 
     this.bot.command('board', (ctx) => {
@@ -659,8 +668,10 @@ export class BotService {
     const text = (ctx.message?.text || '').trim();
     if (!text || text.startsWith('/')) return next();
 
-    // "Какие у меня планы на сегодня?" — answer with the plan, not a task.
-    if (/(как(ие|ой)|что|покажи|скажи)[^\n]{0,40}(план|сегодня)|^план(ы)?(\s+на\s+сегодня)?\s*\??$|задачи на сегодня/i.test(text)) {
+    // The persistent keyboard button and "какие планы на сегодня?"-style
+    // questions answer with the plan, not a task.
+    if (text === '🗓 План на сегодня' ||
+        /(как(ие|ой)|что|покажи|скажи)[^\n]{0,40}(план|сегодня)|^план(ы)?(\s+на\s+сегодня)?\s*\??$|задачи на сегодня/i.test(text)) {
       await this.sendToday(ctx);
       return;
     }

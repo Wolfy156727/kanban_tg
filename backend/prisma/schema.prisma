@@ -16,7 +16,7 @@ model User {
   firstName    String?
   bio          String?           @db.Text
   tz           String?           // IANA timezone (e.g. "Europe/Moscow") for date parsing & reminders
-  digestEnabled    Boolean       @default(true)  // morning plan-of-the-day via bot DM
+  digestEnabled    Boolean       @default(false) // morning plan-of-the-day via bot DM (opt-in: /digest on)
   digestTime       String        @default("09:00") // local HH:MM in the user's tz
   digestLastSentAt DateTime?
   lastSeenAt   DateTime?         @default(now())
