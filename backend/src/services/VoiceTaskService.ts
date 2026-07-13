@@ -85,13 +85,25 @@ export class VoiceTaskService {
       throw new Error('Board for chat is not configured');
     }
 
-    // Voice tasks land in the board's configured column, falling back to the
-    // "In Progress" name heuristic (user preference).
+    // Column choice:
+    //  1. Explicitly named column in the voice message («помести в Маркетинг»).
+    //  2. Board's configured voiceColumnId, if set.
+    //  3. «Запланировано» — the physical home of every task; the board's
+    //     virtual «Сегодня»/«Просрочено» lift tasks out of it by due date.
     const columns = board.columns as { id: string; name: string; isDone: boolean }[];
-    const inProgress =
+    const norm = (s: string) => s.toLowerCase().trim();
+    const named = agent.target_column
+      ? columns.find((c) => !c.isDone && (
+          norm(c.name) === norm(agent.target_column!) ||
+          norm(c.name).includes(norm(agent.target_column!)) ||
+          norm(agent.target_column!).includes(norm(c.name))
+        ))
+      : null;
+    const targetColumn =
+      named ||
       (board.voiceColumnId && columns.find((c) => c.id === board.voiceColumnId)) ||
-      columns.find((c) => !c.isDone && /в работе|in progress|работ|progress/i.test(c.name)) ||
-      columns.find((c) => !c.isDone && c !== columns[0]) ||
+      columns.find((c) => !c.isDone && /заплан|todo|backlog/i.test(c.name)) ||
+      columns.find((c) => !c.isDone) ||
       columns[0];
 
     // 2. Ensure the author user exists / is up to date.
@@ -115,7 +127,7 @@ export class VoiceTaskService {
       {
         workspaceId: workspace.id,
         boardId: board.id,
-        columnId: inProgress.id,
+        columnId: targetColumn.id,
         title,
         description: description || undefined,
         assigneeUserId,
@@ -128,6 +140,7 @@ export class VoiceTaskService {
         notifyState: { createdNotified: false, reminderSent: false, overdueNotified: false, doneNotified: false },
         agentMeta: {
           task_type: agent.task_type ?? null,
+          target_column: agent.target_column ?? null,
           assignee_name: agent.assignee_name ?? null,
           detected_entities: agent.detected_entities ?? null,
           due_datetime: agent.due_datetime ?? null,

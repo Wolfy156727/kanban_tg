@@ -11,7 +11,7 @@ import { AuthService } from '../services/AuthService';
 import prisma from '../utils/prisma';
 import { renderTaskCardText, getTaskCardButtons, getVoiceTaskCardButtons, escapeHtml } from '../utils/renderTaskCard';
 import { parseDurationToMs, humanizeMs } from '../utils/duration';
-import { resolveUserTz, resolveTzInput, parseLocalDateTime, nowStringInTz, formatTimeInTz } from '../utils/tz';
+import { resolveUserTz, resolveTzInput, parseLocalDateTime, nowStringInTz, formatTimeInTz, todayRange } from '../utils/tz';
 import { buildTodayPlan } from '../services/TodayPlan';
 
 export interface BotContext extends Scenes.WizardContext {
@@ -561,27 +561,30 @@ export class BotService {
       }
     });
 
-    // Handling a=si;t=... (setInProgress) — version in callback_data ignored,
-    // see a=sd above.
+    // Handling a=si;t=... («На сегодня»). The "В работе" column is gone —
+    // the board is date-driven, so this sets the due date to today and the
+    // virtual «Сегодня» column picks the task up.
     this.bot.action(/a=si;t=(.*);v=(.*)/, async (ctx: any) => {
       const taskId = ctx.match[1];
 
-      const task = await prisma.task.findUnique({
-        where: { id: taskId },
-        include: { board: { include: { columns: true } } }
-      });
-
+      const task = await prisma.task.findUnique({ where: { id: taskId } });
       if (!task || task.isDeleted) {
         return ctx.answerCbQuery('Задача не найдена.');
       }
 
-      const inProgressColumn = task.board.columns.find(c => c.name.toLowerCase().includes('работ') || c.name.toLowerCase() === 'in progress') || task.board.columns[1];
-      if (inProgressColumn) {
-        await TaskService.updateTask(taskId, { columnId: inProgressColumn.id }, BigInt(ctx.from.id));
-        await ctx.answerCbQuery('Задача в работе!');
-      } else {
-        await ctx.answerCbQuery('Ошибка: колонка In Progress не найдена.');
+      const tz = await this.userTz(ctx.from.id);
+      // Date-only "today" in the user's timezone; existing future time of day
+      // is preserved when it hasn't passed yet.
+      const { start } = todayRange(tz);
+      let dueAt = start;
+      if (task.dueAt) {
+        const sameClock = new Date(task.dueAt);
+        const candidate = new Date(start);
+        candidate.setUTCHours(sameClock.getUTCHours(), sameClock.getUTCMinutes(), 0, 0);
+        if (candidate > new Date()) dueAt = candidate;
       }
+      await TaskService.updateTask(taskId, { dueAt }, BigInt(ctx.from.id));
+      await ctx.answerCbQuery('Задача поставлена на сегодня 🗓');
     });
 
     // Handling a=ad;t=... (assignDialog/Self)

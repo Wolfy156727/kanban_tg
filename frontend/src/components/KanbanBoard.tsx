@@ -472,7 +472,6 @@ const KanbanBoard = memo(({
   );
 
   const plannedColId = useMemo(() => smartColumns.find((c) => c.kind === 'planned')?.physicalId ?? null, [smartColumns]);
-  const inProgressColId = useMemo(() => smartColumns.find((c) => c.kind === 'physical')?.physicalId ?? null, [smartColumns]);
   const doneColId = useMemo(() => smartColumns.find((c) => c.kind === 'done')?.physicalId ?? null, [smartColumns]);
 
   const sensors = useSensors(
@@ -745,8 +744,22 @@ const KanbanBoard = memo(({
       return target.toISOString();
     };
 
+    // "Do today" keeps the task's clock time when it hasn't passed yet,
+    // otherwise makes it date-only so it sits in «Сегодня» all day.
+    const todayDue = () => {
+      const target = new Date();
+      if (task.dueAt) {
+        const d = new Date(task.dueAt);
+        target.setHours(d.getHours(), d.getMinutes(), 0, 0);
+        if (target.getTime() <= Date.now()) target.setHours(0, 0, 0, 0);
+      } else {
+        target.setHours(0, 0, 0, 0);
+      }
+      return target.toISOString();
+    };
+
     const items: { icon: any; label: string; danger?: boolean; hidden?: boolean; onClick: () => void }[] = [
-      { icon: Play, label: t('qa_start'), hidden: isDoneTask || task.columnId === inProgressColId || !inProgressColId, onClick: () => quickAction(() => patchTask(task.id, { columnId: inProgressColId })) },
+      { icon: Play, label: t('qa_today'), hidden: isDoneTask || dueInfo(task.dueAt, t as any).bucket === 'today', onClick: () => quickAction(() => patchTask(task.id, { dueAt: todayDue() })) },
       { icon: CheckCircle2, label: t('qa_complete'), hidden: isDoneTask || !doneColId, onClick: () => quickAction(() => patchTask(task.id, { columnId: doneColId })) },
       { icon: CalendarClock, label: t('qa_tomorrow'), hidden: isDoneTask, onClick: () => quickAction(() => patchTask(task.id, { dueAt: tomorrow() })) },
       { icon: Undo2, label: t('qa_to_planned'), hidden: isDoneTask || task.columnId === plannedColId || !plannedColId, onClick: () => quickAction(() => patchTask(task.id, { columnId: plannedColId })) },

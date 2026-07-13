@@ -94,7 +94,7 @@ export function getTaskCardButtons(taskId: string, version: number) {
     inline_keyboard: [
       [
         { text: '✅ Готово', callback_data: `a=sd;t=${taskId};v=${version}` },
-        { text: '🔄 В работу', callback_data: `a=si;t=${taskId};v=${version}` },
+        { text: '🗓 На сегодня', callback_data: `a=si;t=${taskId};v=${version}` },
         { text: '👤 Назначить', callback_data: `a=ad;t=${taskId}` },
       ],
     ],

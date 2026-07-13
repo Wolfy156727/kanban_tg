@@ -48,9 +48,10 @@ export class WorkspaceService {
     // 6. Create default columns
     await prisma.column.createMany({
       data: [
+        // «Сегодня» и «Просрочено» — виртуальные колонки, доска строит их из
+        // дат сама; физически задачи живут в «Запланировано» до завершения.
         { boardId: board.id, name: 'Запланировано', position: 1, isDone: false },
-        { boardId: board.id, name: 'В работе', position: 2, isDone: false },
-        { boardId: board.id, name: 'Завершено', position: 3, isDone: true },
+        { boardId: board.id, name: 'Завершено', position: 2, isDone: true },
       ]
     });
 
@@ -105,8 +106,7 @@ export class WorkspaceService {
     // 5. Create default columns
     const columnData = [
       { boardId: board.id, name: 'Запланировано', position: 1, isDone: false },
-      { boardId: board.id, name: 'В работе', position: 2, isDone: false },
-      { boardId: board.id, name: 'Завершено', position: 3, isDone: true },
+      { boardId: board.id, name: 'Завершено', position: 2, isDone: true },
     ];
 
     const columns = [];

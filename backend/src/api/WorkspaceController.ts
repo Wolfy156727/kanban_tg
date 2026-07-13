@@ -87,8 +87,7 @@ export class WorkspaceController {
         await prisma.column.createMany({
           data: [
             { boardId: workspace.boards[0].id, name: 'Запланировано', position: 1, isDone: false },
-            { boardId: workspace.boards[0].id, name: 'В работе', position: 2, isDone: false },
-            { boardId: workspace.boards[0].id, name: 'Завершено', position: 3, isDone: true },
+            { boardId: workspace.boards[0].id, name: 'Завершено', position: 2, isDone: true },
           ]
         });
       }

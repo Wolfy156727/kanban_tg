@@ -89,6 +89,7 @@ export const AgentResultSchema = z.object({
   source: z.string().nullish(),
   original_text: z.string().nullish(),
   detected_entities: AgentEntitiesSchema.nullish(),
+  target_column: z.string().nullish(),
   missing_fields: z.array(z.string()).nullish(),
   clarification_question: z.string().nullish(),
 });
@@ -149,6 +150,7 @@ function buildSystemPrompt(): string {
 - Если сообщение не содержит задачи, верни признак, что задача не обнаружена.
 - Не придумывай данных, которых нет в исходном сообщении.
 - Во всех остальных случаях clarification_question должно быть null — пользователь не любит лишние вопросы.
+- Если пользователь явно назвал столбец/колонку доски («помести в столбец Маркетинг», «добавь в колонку Идеи», «в раздел Покупки») — верни название в target_column. Если столбец не упомянут — target_column: null.
 
 Формат даты и времени в полях due_datetime и reminder_datetime: строка "YYYY-MM-DD HH:MM" в часовом поясе пользователя. Если не определено — null.
 
@@ -170,6 +172,7 @@ function buildSystemPrompt(): string {
   "source": "Telegram voice message",
   "original_text": string,
   "detected_entities": { "people": [], "companies": [], "clients": [], "addresses": [], "phones": [], "objects": [] },
+  "target_column": string|null,
   "missing_fields": string[],
   "clarification_question": string|null
 }
