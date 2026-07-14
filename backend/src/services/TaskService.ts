@@ -51,20 +51,24 @@ export class TaskService {
       const remindersToAdd: { taskId: string; userId: bigint; fireAt: Date; channel: 'dm' }[] = [];
 
       // Explicit reminder time requested by the user (e.g. dictated by voice).
-      if (explicitReminderAt && new Date(explicitReminderAt) > now) {
-        remindersToAdd.push({ taskId, userId: assigneeUserId, fireAt: new Date(explicitReminderAt), channel: 'dm' });
+      const hasExplicit = explicitReminderAt && new Date(explicitReminderAt) > now;
+      if (hasExplicit) {
+        remindersToAdd.push({ taskId, userId: assigneeUserId, fireAt: new Date(explicitReminderAt!), channel: 'dm' });
       }
 
-      // Implicit reminders derived from the deadline.
-      if (dueAt) {
+      // One default reminder derived from the deadline: DEFAULT_REMINDER_MINUTES
+      // before it (60 by default). No more 24h-before spam. Skipped when the
+      // user already set an explicit reminder, or when the deadline is a bare
+      // date with no clock time (a "tomorrow" task must not ping tonight).
+      if (dueAt && !hasExplicit) {
         const due = new Date(dueAt);
-        const oneDayBefore = new Date(due.getTime() - 24 * 60 * 60 * 1000);
-        if (oneDayBefore > now) {
-          remindersToAdd.push({ taskId, userId: assigneeUserId, fireAt: oneDayBefore, channel: 'dm' });
-        }
-        const oneHourBefore = new Date(due.getTime() - 60 * 60 * 1000);
-        if (oneHourBefore > now) {
-          remindersToAdd.push({ taskId, userId: assigneeUserId, fireAt: oneHourBefore, channel: 'dm' });
+        const hasClockTime = due.getUTCHours() !== 0 || due.getUTCMinutes() !== 0;
+        if (hasClockTime) {
+          const mins = parseInt(process.env.DEFAULT_REMINDER_MINUTES || '60', 10) || 60;
+          const before = new Date(due.getTime() - mins * 60 * 1000);
+          if (before > now) {
+            remindersToAdd.push({ taskId, userId: assigneeUserId, fireAt: before, channel: 'dm' });
+          }
         }
       }
 
