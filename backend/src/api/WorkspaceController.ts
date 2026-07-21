@@ -136,13 +136,31 @@ export class WorkspaceController {
         });
       }
 
-      // Cascading delete for workspace
-      await (prisma as any).$transaction([
-        (prisma as any).column.deleteMany({ where: { board: { workspaceId: id } } }),
-        (prisma as any).task.deleteMany({ where: { workspaceId: id } }),
-        (prisma as any).board.deleteMany({ where: { workspaceId: id } }),
-        (prisma as any).workspaceMember.deleteMany({ where: { workspaceId: id } }),
-        (prisma as any).workspace.delete({ where: { id } })
+      // Full cascade in FK-safe order: task children -> tasks -> board children
+      // -> boards -> workspace children -> workspace. The old version skipped
+      // labels/comments/reminders/etc. and always failed with an FK error on
+      // any workspace that had real data.
+      const taskIds = (await prisma.task.findMany({ where: { workspaceId: id }, select: { id: true } })).map((t) => t.id);
+      const labelIds = (await prisma.label.findMany({ where: { workspaceId: id }, select: { id: true } })).map((l) => l.id);
+      await prisma.$transaction([
+        prisma.comment.deleteMany({ where: { taskId: { in: taskIds } } }),
+        prisma.reminder.deleteMany({ where: { taskId: { in: taskIds } } }),
+        prisma.taskWatcher.deleteMany({ where: { taskId: { in: taskIds } } }),
+        prisma.taskLabel.deleteMany({ where: { taskId: { in: taskIds } } }),
+        prisma.taskContext.deleteMany({ where: { taskId: { in: taskIds } } }),
+        prisma.taskMessage.deleteMany({ where: { taskId: { in: taskIds } } }),
+        prisma.subtask.deleteMany({ where: { taskId: { in: taskIds } } }),
+        prisma.attachment.deleteMany({ where: { taskId: { in: taskIds } } }),
+        prisma.task.deleteMany({ where: { workspaceId: id } }),
+        prisma.label.deleteMany({ where: { id: { in: labelIds } } }),
+        prisma.column.deleteMany({ where: { board: { workspaceId: id } } }),
+        prisma.board.deleteMany({ where: { workspaceId: id } }),
+        prisma.auditLog.deleteMany({ where: { workspaceId: id } }),
+        prisma.domainEvent.deleteMany({ where: { workspaceId: id } }),
+        prisma.message.deleteMany({ where: { workspaceId: id } }),
+        prisma.workspaceChat.deleteMany({ where: { workspaceId: id } }),
+        prisma.workspaceMember.deleteMany({ where: { workspaceId: id } }),
+        prisma.workspace.delete({ where: { id } }),
       ]);
 
       res.status(204).send();
@@ -220,15 +238,15 @@ export class WorkspaceController {
         return res.status(403).json({ error: 'No shared workspace with this user' });
       }
 
+      // Only public profile fields — never plan/voiceCount/tz/digest settings.
       const user = await prisma.user.findUnique({
-        where: { id: BigInt(id) }
+        where: { id: BigInt(id) },
+        select: { id: true, username: true, firstName: true, bio: true },
       });
 
       if (!user) return res.status(404).json({ error: 'User not found' });
 
-      const serialized = serializeData(user);
-
-      res.json(serialized);
+      res.json(serializeData(user));
     } catch (error) {
       console.error('Failed to fetch user info:', error);
       res.status(500).json({ error: 'Failed to fetch user info' });
@@ -268,13 +286,18 @@ export class WorkspaceController {
           { senderId: BigInt(userId), receiverId: BigInt(targetUserId as string) },
           { senderId: BigInt(targetUserId as string), receiverId: BigInt(userId) }
         ];
+      } else {
+        // Never run with an empty where — that would dump every message in the DB.
+        return res.status(400).json({ error: 'workspaceId or targetUserId is required' });
       }
 
       const messages = await (prisma as any).message.findMany({
         where,
-        orderBy: { createdAt: 'asc' },
-        include: { sender: true }
+        orderBy: { createdAt: 'desc' },
+        take: 200,
+        include: { sender: { select: { id: true, username: true, firstName: true } } }
       });
+      messages.reverse(); // back to chronological order after taking the latest 200
 
       const serialized = serializeData(messages);
 
@@ -290,8 +313,15 @@ export class WorkspaceController {
       const userId = (req as any).user.id;
       const { content, targetUserId, workspaceId } = req.body;
 
+      if (typeof content !== 'string' || !content.trim()) {
+        return res.status(400).json({ error: 'content is required' });
+      }
+      if (!workspaceId && !targetUserId) {
+        return res.status(400).json({ error: 'workspaceId or targetUserId is required' });
+      }
+
       const data: any = {
-        content,
+        content: content.slice(0, 4000),
         senderId: BigInt(userId)
       };
 

@@ -260,7 +260,18 @@ export class TaskController {
       const task = await requireTaskAccess(req, res, id);
       if (!task) return;
       if (!(await requireWorkspaceAdmin(req, res, task.workspaceId))) return;
-      await (prisma.task as any).delete({ where: { id } });
+      // Only Subtask/Attachment cascade in the schema — remove the rest first,
+      // otherwise the delete fails with an FK violation (500) for any task that
+      // has a comment/label/reminder/watcher/context/card message.
+      await prisma.$transaction([
+        prisma.comment.deleteMany({ where: { taskId: id } }),
+        prisma.reminder.deleteMany({ where: { taskId: id } }),
+        prisma.taskWatcher.deleteMany({ where: { taskId: id } }),
+        prisma.taskLabel.deleteMany({ where: { taskId: id } }),
+        prisma.taskContext.deleteMany({ where: { taskId: id } }),
+        prisma.taskMessage.deleteMany({ where: { taskId: id } }),
+        prisma.task.delete({ where: { id } }),
+      ]);
       res.status(204).send();
     } catch (error) {
       console.error('Failed to permanently delete task:', error);

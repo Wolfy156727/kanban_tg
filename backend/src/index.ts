@@ -1,7 +1,5 @@
 import dotenv from 'dotenv';
 import dns from 'dns';
-import { Telegraf } from 'telegraf';
-import { PrismaClient } from '@prisma/client';
 
 // The host has no global IPv6 route. api.mistral.ai / api.telegram.org resolve to
 // BOTH A and AAAA records, and undici (global fetch) races both families — when it
@@ -26,7 +24,8 @@ import { ReminderWorker } from './services/ReminderWorker';
 
 dotenv.config();
 
-const prisma = new PrismaClient();
+// No standalone PrismaClient here — everything uses the singleton in
+// utils/prisma; a second client would open a second connection pool for nothing.
 const botService = new BotService(process.env.TELEGRAM_BOT_TOKEN || '');
 const bot = botService.getBot();
 const syncWorker = new CardSyncWorker(bot as any);

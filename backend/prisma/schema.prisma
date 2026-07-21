@@ -231,6 +231,8 @@ model Comment {
   task         Task     @relation(fields: [taskId], references: [id])
   author       User     @relation(fields: [authorUserId], references: [id])
 
+  @@index([taskId, createdAt])
+
   @@map("comments")
 }
 
@@ -272,6 +274,7 @@ model AuditLog {
   actor       User      @relation(fields: [actorUserId], references: [id])
 
   @@index([workspaceId, createdAt])
+  @@index([entityType, entityId, createdAt]) // task timeline lookup
   @@map("audit_log")
 }
 
@@ -315,6 +318,7 @@ model Subtask {
   updatedAt DateTime @updatedAt
   task      Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
 
+  @@index([taskId])
   @@map("subtasks")
 }
 
@@ -328,6 +332,7 @@ model Attachment {
   createdAt   DateTime @default(now())
   task        Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
 
+  @@index([taskId])
   @@map("attachments")
 }
 

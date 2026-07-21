@@ -135,6 +135,9 @@ export class BoardController {
       const boardId = req.params.boardId as string;
       const { name } = req.body;
 
+      if (typeof name !== 'string' || !name.trim()) {
+        return res.status(400).json({ error: 'Column name is required' });
+      }
       if (!(await requireBoardAccess(req, res, boardId))) return;
       // Get last position
       const lastColumn = await (prisma.column as any).findFirst({

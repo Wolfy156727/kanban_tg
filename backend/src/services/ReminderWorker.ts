@@ -47,7 +47,9 @@ export class ReminderWorker {
       include: {
         task: { include: { assignee: true, author: true, column: true } },
         user: true
-      }
+      },
+      orderBy: { fireAt: 'asc' },
+      take: 25, // bounded per tick; the rest go out next tick
     });
 
     if (reminders.length > 0) {
@@ -131,8 +133,13 @@ export class ReminderWorker {
     for (const task of overdue as any[]) {
       const overdueMs = now.getTime() - new Date(task.dueAt).getTime();
       const count = task.overdueNudgeCount || 0;
-      // 1st nudge at +1h, 2nd at +3h. Skip until the next threshold is due.
-      const shouldSend = (count === 0 && overdueMs >= HOUR) || (count === 1 && overdueMs >= 3 * HOUR);
+      // 1st nudge at +1h, 2nd at +3h. The 2nd is also gated to at least 90 min
+      // after the 1st, so a task created already >3h overdue doesn't get both
+      // nudges back-to-back within one/two ticks.
+      const sinceLast = task.overdueNotifiedAt ? now.getTime() - new Date(task.overdueNotifiedAt).getTime() : Infinity;
+      const shouldSend =
+        (count === 0 && overdueMs >= HOUR) ||
+        (count === 1 && overdueMs >= 3 * HOUR && sinceLast >= 90 * 60_000);
       if (!shouldSend) continue;
 
       try {
@@ -250,13 +257,23 @@ export class ReminderWorker {
     }
   }
 
+  private ticking = false;
   start() {
-    const tick = () => {
-      this.checkReminders().catch((e) => console.error('[ReminderWorker] checkReminders failed:', e));
-      this.checkOverdue().catch((e) => console.error('[ReminderWorker] checkOverdue failed:', e));
-      this.checkAutoArchive().catch((e) => console.error('[ReminderWorker] checkAutoArchive failed:', e));
-      this.checkMorningDigest().catch((e) => console.error('[ReminderWorker] checkMorningDigest failed:', e));
-      this.checkTranscriptCleanup().catch((e) => console.error('[ReminderWorker] transcript cleanup failed:', e));
+    const tick = async () => {
+      // A slow tick (many reminders, slow Telegram) must not overlap the next
+      // one — overlapping ticks would re-select still-pending reminders and
+      // send them twice.
+      if (this.ticking) return;
+      this.ticking = true;
+      try {
+        await this.checkReminders().catch((e) => console.error('[ReminderWorker] checkReminders failed:', e));
+        await this.checkOverdue().catch((e) => console.error('[ReminderWorker] checkOverdue failed:', e));
+        await this.checkAutoArchive().catch((e) => console.error('[ReminderWorker] checkAutoArchive failed:', e));
+        await this.checkMorningDigest().catch((e) => console.error('[ReminderWorker] checkMorningDigest failed:', e));
+        await this.checkTranscriptCleanup().catch((e) => console.error('[ReminderWorker] transcript cleanup failed:', e));
+      } finally {
+        this.ticking = false;
+      }
     };
     tick(); // run immediately on startup
     setInterval(tick, 30000); // then every 30s

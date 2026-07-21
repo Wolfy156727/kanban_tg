@@ -214,6 +214,8 @@ export class TaskService {
     if (!task) return null;
 
     await prisma.task.update({ where: { id: taskId }, data: { isDeleted: true, deletedAt: new Date() } });
+    // Stop pending reminders — otherwise the worker pings about a deleted task.
+    await prisma.reminder.deleteMany({ where: { taskId, state: 'pending' } });
     await AuditService.emitEvent(task.workspaceId, 'task.deleted', {
       taskId: task.id,
       actorUserId: actorUserId?.toString(),

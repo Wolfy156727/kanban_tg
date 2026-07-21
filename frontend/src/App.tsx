@@ -43,8 +43,8 @@ function App() {
 
   const {
     user, workspaceId, boardId, token, loading, error, activeTab, setActiveTab,
-    selectedTask, columns, boardColor, setBoardColor,
-    boardName, workspaces, switchBoard, patchTask,
+    selectedTask, columns, setColumns, boardColor, setBoardColor,
+    boardName, workspaces, switchBoard, patchTask, setTasks,
     activeFilter, setActiveFilter, members, labels, toast,
     inviteToProcess, isSearchOpen, setIsSearchOpen, searchQuery,
     contextLoading, filteredTasks, showToast, handleSearch, handleUpdateTask,
@@ -208,7 +208,7 @@ function App() {
           ) : token ? (
             <>
               {(activeTab === 'kanban' || activeTab === 'list') && <FilterBar />}
-              {activeTab === 'kanban' && <KanbanBoard token={token} workspaceId={workspaceId} boardId={boardId} columns={columns} tasks={filteredTasks} boardColor={boardColor} onTasksChange={() => {}} onColumnsChange={() => {}} onSelectTask={fetchTaskContext} onTaskPatch={patchTask} onTaskDelete={handleDeleteTask} />}
+              {activeTab === 'kanban' && <KanbanBoard token={token} workspaceId={workspaceId} boardId={boardId} columns={columns} tasks={filteredTasks} boardColor={boardColor} onTasksChange={setTasks} onColumnsChange={setColumns} onSelectTask={fetchTaskContext} onTaskPatch={patchTask} onTaskDelete={handleDeleteTask} />}
               {activeTab === 'list' && <TaskListView tasks={filteredTasks} onSelectTask={fetchTaskContext} />}
               {activeTab === 'settings' && <TeamManagement 
                 token={token} 

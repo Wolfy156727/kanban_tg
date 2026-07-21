@@ -14,12 +14,21 @@ function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
-// ISO string -> value for <input type="datetime-local"> in the local timezone.
+const pad2 = (n: number) => String(n).padStart(2, '0');
+
+// ISO string -> value for <input type="datetime-local"> in the LOCAL timezone.
 function toLocalDateTimeInput(iso?: string): string {
   if (!iso) return '';
   const d = new Date(iso);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+
+// ISO string -> value for <input type="date"> in the LOCAL timezone.
+// Using toISOString() here shifted the date by a day for users off UTC.
+function toLocalDateInput(iso?: string): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 }
 
 interface Task {
@@ -92,7 +101,7 @@ const TaskDetails = ({ task, onClose, onUpdate, onDelete, breakpoint, columns, m
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [draftPriority, setDraftPriority] = useState(task.priority);
   const [draftDescription, setDraftDescription] = useState(task.description || '');
-  const [draftDueAt, setDraftDueAt] = useState(task.dueAt ? new Date(task.dueAt).toISOString().split('T')[0] : '');
+  const [draftDueAt, setDraftDueAt] = useState(toLocalDateInput(task.dueAt));
   const [draftReminderAt, setDraftReminderAt] = useState(toLocalDateTimeInput(task.reminderAt));
   const [draftAssigneeId, setDraftAssigneeId] = useState(task.assigneeUserId || '');
   const [draftRecurrence, setDraftRecurrence] = useState<string>(task.recurrence?.type || 'none');
@@ -301,7 +310,7 @@ const TaskDetails = ({ task, onClose, onUpdate, onDelete, breakpoint, columns, m
     setIsEditingTitle(false);
     setDraftPriority(task.priority);
     setDraftDescription(task.description || '');
-    setDraftDueAt(task.dueAt ? new Date(task.dueAt).toISOString().split('T')[0] : '');
+    setDraftDueAt(toLocalDateInput(task.dueAt));
     setDraftReminderAt(toLocalDateTimeInput(task.reminderAt));
     setDraftAssigneeId(task.assigneeUserId || '');
     setDraftRecurrence(task.recurrence?.type || 'none');
@@ -314,8 +323,18 @@ const TaskDetails = ({ task, onClose, onUpdate, onDelete, breakpoint, columns, m
     if (draftTitle !== task.title && draftTitle.trim()) updates.title = draftTitle;
     if (draftPriority !== task.priority) updates.priority = draftPriority;
     if (draftDescription !== (task.description || '')) updates.description = draftDescription;
-    if (draftDueAt !== (task.dueAt ? new Date(task.dueAt).toISOString().split('T')[0] : '')) {
-      updates.dueAt = draftDueAt ? new Date(draftDueAt).toISOString() : null;
+    if (draftDueAt !== toLocalDateInput(task.dueAt)) {
+      if (!draftDueAt) {
+        updates.dueAt = null;
+      } else {
+        // Parse the picked YYYY-MM-DD as a LOCAL date, preserving the existing
+        // time-of-day (so a dated task keeps its hour instead of jumping to
+        // UTC midnight, which shifted the day for users off UTC).
+        const [y, m, d] = draftDueAt.split('-').map(Number);
+        const prev = task.dueAt ? new Date(task.dueAt) : null;
+        const local = new Date(y, m - 1, d, prev ? prev.getHours() : 0, prev ? prev.getMinutes() : 0, 0, 0);
+        updates.dueAt = local.toISOString();
+      }
     }
     if (draftReminderAt !== toLocalDateTimeInput(task.reminderAt)) {
       updates.reminderAt = draftReminderAt ? new Date(draftReminderAt).toISOString() : null;

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Mic, Square, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { API_BASE_URL } from '../shared/config/api';
@@ -30,6 +30,16 @@ export default function VoiceTaskButton({ token, boardId, showToast, onCreated }
   const chunksRef = useRef<Blob[]>([]);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const startedAtRef = useRef(0);
+  const streamRef = useRef<MediaStream | null>(null);
+
+  // Release the mic, recorder and timer if the button unmounts mid-recording
+  // (e.g. token/board clears and the button disappears) — otherwise the stream
+  // and the interval keep running in the background.
+  useEffect(() => () => {
+    if (timerRef.current) clearInterval(timerRef.current);
+    try { recorderRef.current?.stop(); } catch { /* already stopped */ }
+    streamRef.current?.getTracks().forEach((track) => track.stop());
+  }, []);
 
   const pickMimeType = (): string => {
     const MR: any = (window as any).MediaRecorder;
@@ -51,6 +61,7 @@ export default function VoiceTaskButton({ token, boardId, showToast, onCreated }
     }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      streamRef.current = stream;
       const mimeType = pickMimeType();
       const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
       chunksRef.current = [];

@@ -314,10 +314,15 @@ export class BotService {
     });
 
     this.bot.on('pre_checkout_query', async (ctx: any) => {
-      await ctx.answerPreCheckoutQuery(true).catch(() => {});
+      // Only approve the invoice we actually issue.
+      const ok = ctx.preCheckoutQuery?.invoice_payload === 'pro-30d';
+      await ctx.answerPreCheckoutQuery(ok, ok ? undefined : 'Некорректный платёж').catch(() => {});
     });
 
     this.bot.on(message('successful_payment'), async (ctx: any) => {
+      const sp = ctx.message.successful_payment;
+      // Guard against future invoice types / price changes activating Pro.
+      if (sp?.invoice_payload !== 'pro-30d' || sp?.currency !== 'XTR') return;
       const until = await PlanService.activatePro(BigInt(ctx.from.id), 30);
       await ctx.reply(`🎉 Pro активирован до ${until.toLocaleDateString('ru-RU')}!\nГолосовые задачи — без ограничений. Спасибо за поддержку!`);
     });
@@ -955,16 +960,9 @@ export class BotService {
       return;
     }
 
-    // Daily voice allowance on the free plan (speech recognition costs money).
-    const quota = await PlanService.consumeVoice(BigInt(userId), await this.userTz(userId));
-    if (!quota.allowed) {
-      await ctx.reply(
-        `🎙 Дневной лимит голосовых задач исчерпан (${quota.limit} в день на бесплатном тарифе).\n` +
-        'Лимит обновится завтра — или подключите Pro без ограничений.',
-        { reply_markup: { inline_keyboard: [[{ text: `⭐ Pro — ${PlanService.proPriceStars()} Stars/мес`, callback_data: 'm=buypro' }]] } }
-      );
-      return;
-    }
+    // Quota is consumed later, only when a NEW task is actually created
+    // (in createTaskFromAgentAndReply) — replies to cards and snooze dictation
+    // no longer burn the daily free allowance.
 
     // One status message that morphs in place — instead of a trail of
     // "processing… / recognised… / created…" messages cluttering the chat.
@@ -1091,6 +1089,21 @@ export class BotService {
   /** Create a task from an agent result and post the interactive card. */
   private async createTaskFromAgentAndReply(ctx: any, agent: AgentResult, transcript: string, statusMsgId?: number) {
     const tz = await this.userTz(ctx.from.id);
+
+    // Consume the daily free allowance here — at actual task creation, not for
+    // card-reply edits or snooze dictation. Atomic under concurrency.
+    const quota = await PlanService.consumeVoice(BigInt(ctx.from.id), tz);
+    if (!quota.allowed) {
+      const upsell = {
+        parse_mode: 'HTML' as const,
+        reply_markup: { inline_keyboard: [[{ text: `⭐ Pro — ${PlanService.proPriceStars()} Stars/мес`, callback_data: 'm=buypro' }]] },
+      };
+      const msg = `🎙 Дневной лимит голосовых задач исчерпан (${quota.limit} в день на бесплатном тарифе).\nЛимит обновится завтра — или подключите Pro без ограничений.`;
+      if (statusMsgId) await ctx.telegram.editMessageText(ctx.chat.id, statusMsgId, undefined, msg, upsell).catch(() => ctx.reply(msg, upsell));
+      else await ctx.reply(msg, upsell);
+      return;
+    }
+
     let created;
     try {
       created = await VoiceTaskService.createTaskFromAgent(agent, ctx.from, ctx.chat.id, transcript, tz);

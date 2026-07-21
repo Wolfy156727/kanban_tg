@@ -1,6 +1,6 @@
 import prisma from '../utils/prisma';
 import { Telegraf } from 'telegraf';
-import { renderTaskCardText, getTaskCardButtons, getVoiceTaskCardButtons } from '../utils/renderTaskCard';
+import { renderTaskCardText, getTaskCardButtons, getVoiceTaskCardButtons, escapeHtml as esc } from '../utils/renderTaskCard';
 import { WebPushService } from './WebPushService';
 
 const MINI_APP_URL = process.env.MINI_APP_URL || '';
@@ -116,14 +116,15 @@ export class CardSyncWorker {
           const assigneeUserId = task.assigneeUserId?.toString();
 
           // Helper to send to multiple people excluding actor.
-          // Every Telegram notification is mirrored to the installed PWA
-          // via Web Push, so app users get it without opening the bot chat.
-          const notify = async (userIds: (string | undefined)[], text: string) => {
+          // HTML (not Markdown): task titles come from voice and may contain
+          // *, _, [ etc. — unescaped Markdown makes Telegram reject the whole
+          // message (400) and the notification is silently lost.
+          const b = (s: string) => `<b>${esc(s)}</b>`;
+          const notify = async (userIds: (string | undefined)[], html: string, plain: string) => {
             const uniqueUsers = [...new Set(userIds.filter(id => id && id !== actorUserId))];
-            const plain = text.replace(/\*/g, '');
             for (const uid of uniqueUsers) {
               try {
-                await this.bot.telegram.sendMessage(uid!, text, { parse_mode: 'Markdown' });
+                await this.bot.telegram.sendMessage(uid!, html, { parse_mode: 'HTML' });
               } catch (err) {
                 console.error(`Failed to notify user ${uid}:`, err);
               }
@@ -137,33 +138,35 @@ export class CardSyncWorker {
           };
 
           if (event.type === 'task.assigned' && assigneeUserId) {
-            await notify([assigneeUserId], `👤 Вы назначены на задачу: *${task.title}*\nСтатус: ${task.column.name}`);
-            await notify([authorUserId], `👤 Исполнитель назначен на созданную вами задачу: *${task.title}*\nИсполнитель: ${task.assignee?.firstName || task.assignee?.username || '?'}`);
+            await notify([assigneeUserId], `👤 Вы назначены на задачу: ${b(task.title)}\nСтатус: ${esc(task.column.name)}`, `Вы назначены на задачу: ${task.title}`);
+            const who = task.assignee?.firstName || task.assignee?.username || '?';
+            await notify([authorUserId], `👤 Исполнитель назначен на созданную вами задачу: ${b(task.title)}\nИсполнитель: ${esc(who)}`, `Исполнитель назначен: ${task.title}`);
           }
 
           if (event.type === 'task.unassigned') {
-            await notify([authorUserId], `👤 С задачи *${task.title}* снят исполнитель`);
+            await notify([authorUserId], `👤 С задачи ${b(task.title)} снят исполнитель`, `С задачи снят исполнитель: ${task.title}`);
           }
 
           if (event.type === 'task.status_changed') {
-            await notify([assigneeUserId, authorUserId], `🔄 Статус задачи *${task.title}* изменен на: *${task.column.name}*`);
+            await notify([assigneeUserId, authorUserId], `🔄 Статус задачи ${b(task.title)} изменён на: ${b(task.column.name)}`, `${task.title} → ${task.column.name}`);
           }
 
           if (event.type === 'task.commented') {
-            const commentAuthorId = payload.authorUserId;
             const comment = await (prisma.comment as any).findUnique({
               where: { id: payload.commentId },
               include: { author: true }
             });
             if (comment) {
-              const commentText = `💬 Новый комментарий к задаче *${task.title}*:\n\n*${comment.author.firstName || comment.author.username}*: ${comment.body}`;
+              const who = comment.author.firstName || comment.author.username || '?';
+              const commentHtml = `💬 Новый комментарий к задаче ${b(task.title)}:\n\n${b(who)}: ${esc(comment.body)}`;
+              const commentPlain = `${who}: ${comment.body}`;
               // Notify assignee and author, but NOT the person who wrote the comment (actorUserId)
-              await notify([assigneeUserId, authorUserId], commentText);
+              await notify([assigneeUserId, authorUserId], commentHtml, commentPlain);
             }
           }
 
           if (event.type === 'task.deleted') {
-            await notify([assigneeUserId, authorUserId], `🗑️ Задача *${task.title}* была удалена`);
+            await notify([assigneeUserId, authorUserId], `🗑️ Задача ${b(task.title)} была удалена`, `Задача удалена: ${task.title}`);
           }
         }
       } catch (error) {

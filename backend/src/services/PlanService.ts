@@ -30,29 +30,35 @@ export class PlanService {
   }
 
   /**
-   * Check the daily voice quota and consume one unit when allowed.
-   * limit === -1 means unlimited.
+   * Atomically check the daily voice quota and consume one unit when allowed.
+   * limit === -1 means unlimited. Safe under concurrency: the conditional
+   * increment is a single UPDATE, so two parallel voice notes from the same
+   * user can't both slip past the last free slot.
    */
-  static async consumeVoice(userId: bigint, tz: string): Promise<{ allowed: boolean; used: number; limit: number }> {
+  static async consumeVoice(userId: bigint, tz: string): Promise<{ allowed: boolean; limit: number }> {
     const limit = this.freeDaily();
     if (limit === 0 || BotAccessService.isAdmin(userId) || (await this.isPro(userId))) {
-      return { allowed: true, used: 0, limit: -1 };
+      return { allowed: true, limit: -1 };
     }
 
     const today = new Date().toLocaleString('sv-SE', { timeZone: tz }).slice(0, 10);
-    const u = await prisma.user.findUnique({
-      where: { id: userId },
-      select: { voiceDate: true, voiceCount: true },
-    });
-    const used = u?.voiceDate === today ? (u.voiceCount || 0) : 0;
-    if (used >= limit) return { allowed: false, used, limit };
-
+    // Ensure the row exists so the conditional UPDATE below has something to hit.
     await prisma.user.upsert({
       where: { id: userId },
-      create: { id: userId, voiceDate: today, voiceCount: 1 },
-      update: { voiceDate: today, voiceCount: used + 1 },
+      create: { id: userId, voiceDate: today, voiceCount: 0 },
+      update: {},
     });
-    return { allowed: true, used: used + 1, limit };
+    // Roll the daily counter over atomically when the date changed.
+    await prisma.user.updateMany({
+      where: { id: userId, NOT: { voiceDate: today } },
+      data: { voiceDate: today, voiceCount: 0 },
+    });
+    // Consume one unit only if still under the limit — single atomic statement.
+    const res = await prisma.user.updateMany({
+      where: { id: userId, voiceDate: today, voiceCount: { lt: limit } },
+      data: { voiceCount: { increment: 1 } },
+    });
+    return { allowed: res.count === 1, limit };
   }
 
   /** Extend Pro from max(now, current expiry). */

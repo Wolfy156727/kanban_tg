@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { apiFetch } from '../services/api';
 import { API_BASE_URL } from '../shared/config/api';
@@ -30,12 +30,16 @@ export function useAppLogic() {
   const [contextLoading, setContextLoading] = useState(false);
   const [originalContext, setOriginalContext] = useState<any>(null);
 
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const showToast = useCallback((message: string, type: ToastType = 'success') => {
     setToast({ message, type });
     if (window.Telegram?.WebApp?.HapticFeedback && type !== 'welcome') {
       window.Telegram.WebApp.HapticFeedback.notificationOccurred(type === 'error' ? 'error' : 'success');
     }
-    setTimeout(() => setToast(null), 3000);
+    // Reset the timer so a second toast doesn't inherit the first one's
+    // countdown (which used to clear it early).
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(null), 3000);
   }, []);
 
   const handleJoinByInvite = useCallback(async (inviteCode: string, currentToken: string) => {
@@ -56,7 +60,13 @@ export function useAppLogic() {
     }
   }, [t, showToast]);
 
+  // Guards against a slow response for board A overwriting board B after a
+  // quick switch: only the latest requested board is allowed to set state.
+  const activeBoardReq = useRef<string | null>(null);
+
   const fetchBoardData = useCallback(async (bId: string, tok: string, wsId?: string) => {
+    activeBoardReq.current = bId;
+    const isStale = () => activeBoardReq.current !== bId;
     // Cache loading
     const cachedData = localStorage.getItem(`board_cache_${bId}`);
     if (cachedData) {
@@ -82,7 +92,8 @@ export function useAppLogic() {
         apiFetch(`/tasks?boardId=${bId}`, { token: tok }),
         apiFetch('/workspaces', { token: tok })
       ]);
-      
+      if (isStale()) return; // a newer board was requested meanwhile
+
       let newCols = boardData.columns;
       const savedOrder = localStorage.getItem(`column_order_${bId}`);
       if (savedOrder) {
@@ -108,10 +119,11 @@ export function useAppLogic() {
 
       const targetWsId = wsId || workspaceId || localStorage.getItem('workspaceId');
       const currentWs = wsData.find((w: any) => w.id === targetWsId) || wsData[0];
-      
+
       if (currentWs) {
         setMembers(currentWs.members.map((m: any) => ({ id: m.userId, firstName: m.user.firstName, username: m.user.username })));
         const labelsData: any = await apiFetch(`/workspaces/${currentWs.id}/labels`, { token: tok });
+        if (isStale()) return;
         setLabels(labelsData);
       }
     } catch (err) { console.error(err); }
@@ -207,6 +219,10 @@ export function useAppLogic() {
   const switchBoard = useCallback((bId: string, wsId: string) => {
     setBoardId(bId);
     setWorkspaceId(wsId);
+    // Clear the old board's tasks/columns immediately so they don't linger on
+    // the new board while it loads (cache load inside fetchBoardData refills).
+    setTasks([]);
+    setColumns([]);
     localStorage.setItem('boardId', bId);
     localStorage.setItem('workspaceId', wsId);
     const tok = token || localStorage.getItem('token');
@@ -330,6 +346,13 @@ export function useAppLogic() {
 
   useEffect(() => { initApp(); }, []);
 
+  // Latest searchQuery/fetchBoardData without re-subscribing the SSE stream on
+  // every keystroke or workspace change.
+  const searchQueryRef = useRef(searchQuery);
+  searchQueryRef.current = searchQuery;
+  const fetchBoardRef = useRef(fetchBoardData);
+  fetchBoardRef.current = fetchBoardData;
+
   // Keep the board in sync with changes made outside the app (voice tasks,
   // bot actions, teammates). Primary channel: SSE stream of board events;
   // focus/visibility refetch + a slow poll remain as the safety net.
@@ -338,8 +361,8 @@ export function useAppLogic() {
     let debounce: ReturnType<typeof setTimeout> | null = null;
     const refresh = () => {
       if (document.visibilityState !== 'visible') return;
-      if (searchQuery) return; // don't clobber active search results
-      fetchBoardData(boardId, token);
+      if (searchQueryRef.current) return; // don't clobber active search results
+      fetchBoardRef.current(boardId, token);
     };
     const refreshSoon = () => {
       // Collapse bursts of events (bulk actions) into one refetch.
@@ -361,7 +384,7 @@ export function useAppLogic() {
       window.removeEventListener('focus', refresh);
       clearInterval(interval);
     };
-  }, [boardId, token, searchQuery, fetchBoardData]);
+  }, [boardId, token]);
 
   return {
     user, workspaceId, boardId, token, loading, error, activeTab, setActiveTab,

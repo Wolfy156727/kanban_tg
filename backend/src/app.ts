@@ -16,7 +16,11 @@ app.set('trust proxy', 1); // Trust first proxy (Nginx)
 app.use(compression({
   filter: (req, res) => (req.path === '/api/v1/events' ? false : compression.filter(req, res)),
 }));
-app.use(pinoHttp({ logger }));
+app.use(pinoHttp({
+  logger,
+  // The SSE endpoint carries the JWT in ?token= — keep it out of access logs.
+  redact: { paths: ['req.query.token', 'req.headers.authorization'], censor: '[redacted]' },
+}));
 
 const limiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes

@@ -33,12 +33,6 @@ export class VoiceController {
       const user = await prisma.user.findUnique({ where: { id: userId } });
       const tz = resolveUserTz(user?.tz);
 
-      // Same daily allowance as the bot pipeline.
-      const quota = await PlanService.consumeVoice(userId, tz);
-      if (!quota.allowed) {
-        return res.status(429).json({ error: 'voice_limit', limit: quota.limit });
-      }
-
       const mime = String(file.mimetype || '');
       const ext = /mp4|m4a|aac/.test(mime) ? 'm4a' : /ogg/.test(mime) ? 'ogg' : 'webm';
       const transcript = await MistralService.transcribe(file.buffer, `voice.${ext}`);
@@ -55,6 +49,12 @@ export class VoiceController {
 
       if (!agent.is_task) {
         return res.status(422).json({ error: 'not_a_task', transcript, reason: agent.reason ?? null });
+      }
+
+      // Consume the daily allowance only once we know a task will be created.
+      const quota = await PlanService.consumeVoice(userId, tz);
+      if (!quota.allowed) {
+        return res.status(429).json({ error: 'voice_limit', limit: quota.limit });
       }
 
       // Same column choice as the bot: explicitly named column, else the
