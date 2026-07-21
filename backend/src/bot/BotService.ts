@@ -229,27 +229,54 @@ export class BotService {
 
   private setupCommands() {
     this.bot.start(async (ctx) => {
+      // New vs returning: check for an existing User row BEFORE we create one.
+      const existing = await prisma.user.findUnique({ where: { id: BigInt(ctx.from.id) }, select: { id: true } });
+      const isNew = !existing;
+
       await WorkspaceService.getOrCreateWorkspaceForChat(BigInt(ctx.chat.id), BigInt(ctx.from.id), (ctx.chat as any).title || 'Personal');
       const name = ctx.from.first_name || ctx.from.username || '';
-      await ctx.reply(
-        `👋 Привет${name ? ', ' + name : ''}!\n\n` +
-        'Я превращаю голосовые сообщения в задачи на канбан-доске.\n\n' +
-        '🎙 <b>Просто отправьте голосовое</b> — например:\n' +
-        '<i>«Напомни завтра в 10 позвонить Ивану»</i>\n' +
-        '<i>«Оплатить налоги до пятницы, это срочно»</i>\n\n' +
-        '✏️ Нужно поправить задачу? Ответьте (reply) на её карточку:\n' +
-        '<i>«перенеси на понедельник», «приоритет срочный», «выполнено»</i>',
-        { parse_mode: 'HTML', ...Markup.inlineKeyboard(this.mainMenuButtons(ctx)) }
-      );
-      // Persistent one-tap button under the input field: the day plan on
-      // demand, whenever the user's morning actually starts.
-      await ctx.reply('Кнопка плана дня теперь всегда под строкой ввода 👇', {
-        reply_markup: {
-          keyboard: [[{ text: '🗓 План на сегодня' }]],
-          resize_keyboard: true,
-          is_persistent: true,
-        },
-      });
+
+      if (isNew) {
+        // First-ever /start: the warm pitch + how it works, once.
+        await ctx.reply(
+          `👋 Здравствуйте${name ? ', ' + name : ''}!\n\n` +
+          'Если вы постоянно в движении, живёте в высоком ритме и порой проще <b>произнести</b> задачу голосом, чем печатать, а потом вовремя получить о ней напоминание — <b>этот бот для вас</b>.\n\n' +
+          '🎙 <b>Скажите — получите задачу.</b>\n' +
+          'Отправьте голосовое, например:\n' +
+          '<i>«Напомни завтра в 10 позвонить Ивану»</i>\n' +
+          '<i>«Оплатить налоги до пятницы, это срочно»</i>\n' +
+          'Я распознаю речь, пойму срок и приоритет и поставлю задачу на доску.\n\n' +
+          '✏️ <b>Правьте одним ответом.</b>\n' +
+          'Ответьте (reply) на карточку задачи — голосом или текстом:\n' +
+          '<i>«перенеси на понедельник», «приоритет срочный», «выполнено»</i>\n\n' +
+          '🔔 <b>Не забудете.</b> Напомню за час до срока и мягко подскажу, если задача просрочена.\n\n' +
+          '👇 Нажмите кнопку ниже, чтобы освоиться за минуту:',
+          { parse_mode: 'HTML', ...Markup.inlineKeyboard(this.mainMenuButtons(ctx)) }
+        );
+        await ctx.reply('И ещё: кнопка «🗓 План на сегодня» теперь всегда под строкой ввода — нажмите, когда захотите увидеть план дня.', {
+          reply_markup: {
+            keyboard: [[{ text: '🗓 План на сегодня' }]],
+            resize_keyboard: true,
+            is_persistent: true,
+          },
+        });
+      } else {
+        // Returning user: short menu, no pitch, keyboard re-attached.
+        await ctx.reply(
+          `С возвращением${name ? ', ' + name : ''}! 👋\n\n` +
+          '🎙 Отправьте голосовое — поставлю задачу.\n' +
+          '✏️ Ответьте на карточку, чтобы её изменить.\n\n' +
+          'Выберите действие:',
+          { parse_mode: 'HTML', ...Markup.inlineKeyboard(this.mainMenuButtons(ctx)) }
+        );
+        await ctx.reply('🗓 План на сегодня — кнопкой под строкой ввода.', {
+          reply_markup: {
+            keyboard: [[{ text: '🗓 План на сегодня' }]],
+            resize_keyboard: true,
+            is_persistent: true,
+          },
+        });
+      }
     });
 
     this.bot.command('board', (ctx) => {
