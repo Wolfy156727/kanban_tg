@@ -148,7 +148,8 @@ model Task {
   transcript     String?       @db.Text // raw recognized text of the voice message
   reminderAt     DateTime?     // explicit reminder time requested by the user
   notifyState    Json?         // { createdNotified, reminderSent, overdueNotified, doneNotified }
-  overdueNotifiedAt DateTime?  // when the author was notified the task is overdue (SQL-filterable)
+  overdueNotifiedAt DateTime?  // time of the last "возможно вы забыли?" nudge (SQL-filterable)
+  overdueNudgeCount Int        @default(0) // 0/1/2 gentle nudges sent after the deadline passed
   completedAt    DateTime?     // when the task entered a "done" column; drives auto-archive
   agentMeta      Json?         // structured result returned by the Mistral agent
   createdAt      DateTime      @default(now())

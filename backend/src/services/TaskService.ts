@@ -131,6 +131,13 @@ export class TaskService {
       }
     }
 
+    // Rescheduling the deadline resets the "возможно вы забыли?" nudges, so a
+    // task moved to a new time can nudge again once it's overdue anew.
+    if (data.dueAt !== undefined && +new Date(data.dueAt ?? 0) !== +new Date(oldTask.dueAt ?? 0)) {
+      data.overdueNudgeCount = 0;
+      data.overdueNotifiedAt = null;
+    }
+
     const task = await prisma.task.update({
       where: { id: taskId },
       data: {

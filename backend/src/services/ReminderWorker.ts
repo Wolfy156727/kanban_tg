@@ -104,16 +104,20 @@ export class ReminderWorker {
     }
   }
 
-  /** Notify the author once when a task passes its deadline without being done (§7.3). */
+  /**
+   * Gentle "возможно вы забыли?" nudges for tasks past their deadline.
+   * Not at the deadline itself (that collides with the reminder and reads as
+   * wrong) — the 1st nudge fires 1h after the due time, the 2nd 3h after, and
+   * only while the task is still open. Any reaction (done/reschedule/delete)
+   * takes it out of the query, so a handled task is never nagged.
+   */
   async checkOverdue() {
     const now = new Date();
-    // overdueNotifiedAt filters in SQL: previously the query fetched the first
-    // 50 overdue tasks regardless of notification state, so once 50 already-
-    // notified tasks accumulated, new overdue tasks were never picked up.
+    const HOUR = 3600_000;
     const overdue = await prisma.task.findMany({
       where: {
-        dueAt: { lt: now },
-        overdueNotifiedAt: null,
+        dueAt: { lt: new Date(now.getTime() - HOUR) }, // at least 1h past due
+        overdueNudgeCount: { lt: 2 },
         isDeleted: false,
         isArchived: false,
         authorUserId: { not: null },
@@ -125,29 +129,28 @@ export class ReminderWorker {
     });
 
     for (const task of overdue as any[]) {
-      const ns = (task.notifyState as any) || {};
-      if (ns.overdueNotified) {
-        // Legacy tasks notified before the overdueNotifiedAt column existed.
-        await prisma.task.update({ where: { id: task.id }, data: { overdueNotifiedAt: task.updatedAt } });
-        continue;
-      }
+      const overdueMs = now.getTime() - new Date(task.dueAt).getTime();
+      const count = task.overdueNudgeCount || 0;
+      // 1st nudge at +1h, 2nd at +3h. Skip until the next threshold is due.
+      const shouldSend = (count === 0 && overdueMs >= HOUR) || (count === 1 && overdueMs >= 3 * HOUR);
+      if (!shouldSend) continue;
+
       try {
         const tz = task.author?.tz as string | null;
-        const text =
-          `⚠️ Задача просрочена!\n\n${renderReminderText(task, resolveUserTz(tz))}`;
+        const text = `🔔 Возможно, вы забыли?\n\n${renderReminderText(task, resolveUserTz(tz))}`;
         await this.sendWithTimeout(task.authorUserId.toString(), text, this.buttonsFor(task));
         await WebPushService.sendToUser(BigInt(task.authorUserId), {
-          title: '⚠️ Задача просрочена',
+          title: '🔔 Возможно, вы забыли?',
           body: task.title,
           url: MINI_APP_URL,
           tag: `overdue-${task.id}`,
         });
         await prisma.task.update({
           where: { id: task.id },
-          data: { overdueNotifiedAt: new Date(), notifyState: { ...ns, overdueNotified: true } },
+          data: { overdueNudgeCount: count + 1, overdueNotifiedAt: now },
         });
       } catch (error) {
-        console.error(`Failed to send overdue notice for task ${task.id}:`, error);
+        console.error(`Failed to send overdue nudge for task ${task.id}:`, error);
       }
     }
   }
