@@ -504,6 +504,68 @@ export class BotService {
       await ctx.reply(`👥 Доступ к боту:\n\n${lines.join('\n')}`, { parse_mode: 'HTML' });
     });
 
+    // Engagement stats — counts only, never task content (privacy by design).
+    this.bot.command('stats', async (ctx) => {
+      if (!(await requireAdmin(ctx))) return;
+      try {
+        const weekAgo = new Date(Date.now() - 7 * 24 * 3600_000);
+
+        // Aggregate tasks per author in JS (focus-group scale). We select only
+        // author id, source, completion flag and createdAt — no titles.
+        const tasks = await prisma.task.findMany({
+          where: { isDeleted: false, authorUserId: { not: null } },
+          select: { authorUserId: true, source: true, createdAt: true, column: { select: { isDone: true } } },
+        });
+
+        type Stat = { total: number; done: number; voice: number; last: Date; week: number };
+        const byUser = new Map<string, Stat>();
+        for (const t of tasks) {
+          const key = t.authorUserId!.toString();
+          const s = byUser.get(key) || { total: 0, done: 0, voice: 0, last: new Date(0), week: 0 };
+          s.total++;
+          if (t.column?.isDone) s.done++;
+          if (t.source === 'telegram_voice' || t.source === 'webapp_voice') s.voice++;
+          if (t.createdAt > s.last) s.last = t.createdAt;
+          if (t.createdAt >= weekAgo) s.week++;
+          byUser.set(key, s);
+        }
+
+        const users = await prisma.user.findMany({ select: { id: true, firstName: true, username: true } });
+        const nameOf = new Map(users.map((u) => [u.id.toString(), [u.firstName, u.username ? `@${u.username}` : ''].filter(Boolean).join(' ') || u.id.toString()]));
+
+        const tz = await this.userTz(ctx.from.id);
+        const entries = [...byUser.entries()].sort((a, b) => b[1].total - a[1].total);
+        const totalTasks = tasks.length;
+        const activeWeek = entries.filter(([, s]) => s.week > 0).length;
+
+        const lines = entries.map(([id, s]) => {
+          const fresh = s.week > 0 ? ` · +${s.week} за 7д` : '';
+          const last = s.last.getTime() > 0 ? new Date(s.last).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', timeZone: tz }) : '—';
+          return `• <b>${escapeHtml(nameOf.get(id) || id)}</b>\n   задач: ${s.total} (✅ ${s.done}), 🎙 ${s.voice}${fresh} · посл.: ${last}`;
+        });
+
+        const header =
+          `📊 <b>Статистика</b>\n` +
+          `Пользователей с задачами: ${entries.length} · активных за 7д: ${activeWeek}\n` +
+          `Всего задач: ${totalTasks}\n\n`;
+
+        // Telegram caps messages ~4096 chars; chunk if the group grows.
+        const body = lines.join('\n') || 'Пока никто не создавал задач.';
+        const full = header + body;
+        if (full.length <= 4000) {
+          await ctx.reply(full, { parse_mode: 'HTML' });
+        } else {
+          await ctx.reply(header, { parse_mode: 'HTML' });
+          for (let i = 0; i < lines.length; i += 30) {
+            await ctx.reply(lines.slice(i, i + 30).join('\n'), { parse_mode: 'HTML' });
+          }
+        }
+      } catch (err) {
+        console.error('/stats error:', err);
+        await ctx.reply('Не удалось собрать статистику.');
+      }
+    });
+
     // Inline approval buttons on access-request cards.
     this.bot.action(/a=grant;u=(\d+)/, async (ctx: any) => {
       if (!BotAccessService.isAdmin(ctx.from.id)) {
