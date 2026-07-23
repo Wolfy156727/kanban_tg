@@ -1066,10 +1066,10 @@ export class BotService {
       return;
     }
 
-    await this.processTranscript(ctx, transcript, status.message_id);
+    await this.processTranscript(ctx, transcript, status.message_id, true /* isVoice */);
   }
 
-  private async processTranscript(ctx: any, transcript: string, statusMsgId?: number) {
+  private async processTranscript(ctx: any, transcript: string, statusMsgId?: number, isVoice = false) {
     await ctx.sendChatAction('typing');
 
     const userId = BigInt(ctx.from.id);
@@ -1130,22 +1130,24 @@ export class BotService {
 
     // Enough data -> create the task.
     await BotStateService.clear(userId);
-    await this.createTaskFromAgentAndReply(ctx, agent, transcript, statusMsgId);
+    await this.createTaskFromAgentAndReply(ctx, agent, transcript, statusMsgId, isVoice);
   }
 
   /** Create a task from an agent result and post the interactive card. */
-  private async createTaskFromAgentAndReply(ctx: any, agent: AgentResult, transcript: string, statusMsgId?: number) {
+  private async createTaskFromAgentAndReply(ctx: any, agent: AgentResult, transcript: string, statusMsgId?: number, isVoice = false) {
     const tz = await this.userTz(ctx.from.id);
 
-    // Consume the daily free allowance here — at actual task creation, not for
-    // card-reply edits or snooze dictation. Atomic under concurrency.
-    const quota = await PlanService.consumeVoice(BigInt(ctx.from.id), tz);
+    // The daily allowance is for speech recognition (that's what costs money).
+    // Typed tasks don't consume it — only actual voice input does.
+    const quota = isVoice
+      ? await PlanService.consumeVoice(BigInt(ctx.from.id), tz)
+      : { allowed: true, limit: -1 };
     if (!quota.allowed) {
       const upsell = {
         parse_mode: 'HTML' as const,
         reply_markup: { inline_keyboard: [[{ text: `⭐ Pro — ${PlanService.proPriceStars()} Stars/мес`, callback_data: 'm=buypro' }]] },
       };
-      const msg = `🎙 Дневной лимит голосовых задач исчерпан (${quota.limit} в день на бесплатном тарифе).\nЛимит обновится завтра — или подключите Pro без ограничений.`;
+      const msg = `🎙 Дневной лимит распознавания голоса исчерпан (${quota.limit} в день на бесплатном тарифе).\nЗавтра лимит обновится, а задачи текстом — без ограничений. Либо подключите Pro.`;
       if (statusMsgId) await ctx.telegram.editMessageText(ctx.chat.id, statusMsgId, undefined, msg, upsell).catch(() => ctx.reply(msg, upsell));
       else await ctx.reply(msg, upsell);
       return;
