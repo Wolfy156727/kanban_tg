@@ -533,6 +533,18 @@ export class BotService {
         const users = await prisma.user.findMany({ select: { id: true, firstName: true, username: true } });
         const nameOf = new Map(users.map((u) => [u.id.toString(), [u.firstName, u.username ? `@${u.username}` : ''].filter(Boolean).join(' ') || u.id.toString()]));
 
+        // Include approved users who haven't created any task yet — so you can
+        // see they're in, even with zeros.
+        const approved = await BotAccessService.list();
+        const envAllow = (process.env.BOT_ALLOWLIST || '').split(/[,;\s]+/).filter((s) => /^\d+$/.test(s));
+        const allowedIds = new Set<string>([
+          ...approved.filter((r) => r.status === 'allowed').map((r) => r.userId.toString()),
+          ...envAllow,
+        ]);
+        for (const id of allowedIds) {
+          if (!byUser.has(id)) byUser.set(id, { total: 0, done: 0, voice: 0, last: new Date(0), week: 0 });
+        }
+
         const tz = await this.userTz(ctx.from.id);
         const entries = [...byUser.entries()].sort((a, b) => b[1].total - a[1].total);
         const totalTasks = tasks.length;

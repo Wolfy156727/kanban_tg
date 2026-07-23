@@ -157,8 +157,8 @@ export function useAppLogic() {
           fetchBoardData(data.boardId, data.token, data.workspaceId);
         }
         if (inviteCode) await handleJoinByInvite(inviteCode, data.token);
-      } catch (err) {
-        setError(t('auth_failed'));
+      } catch (err: any) {
+        setError(err?.code === 'access_not_granted' ? t('access_not_granted') : t('auth_failed'));
       }
     } else if (urlParams.get('token') || localStorage.getItem('token')) {
       // Standalone session (installed PWA / browser) authenticated via a magic-link token.
