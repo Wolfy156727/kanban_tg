@@ -32,6 +32,21 @@ export class BotService {
     this.setupMenu();
     this.setupCallbackHandlers();
     this.setupVoiceHandlers();
+    this.setupFallback(); // MUST be last: catch-all for unmatched callbacks
+  }
+
+  /**
+   * Safety net for inline buttons: if a tap's callback_data matches no handler
+   * above (e.g. a card from an older format), Telegram would otherwise spin the
+   * button forever with no response. This acknowledges the tap and logs the
+   * data so we can see exactly what had no handler.
+   */
+  private setupFallback() {
+    this.bot.on('callback_query', async (ctx: any) => {
+      const data = ctx.callbackQuery?.data;
+      console.warn(`[BOT] Unhandled callback_query data=${JSON.stringify(data)} from ${ctx.from?.id}`);
+      await ctx.answerCbQuery('Кнопка устарела — откройте задачу заново или обновите доску.').catch(() => {});
+    });
   }
 
   private async setupMenu() {
@@ -277,6 +292,11 @@ export class BotService {
           },
         });
       }
+
+      // First open by a not-yet-approved user files an access request and
+      // notifies the admin with one-tap Разрешить/Отклонить. No-op for admins
+      // and already-approved users.
+      await this.ensureAccess(ctx);
     });
 
     this.bot.command('board', (ctx) => {
