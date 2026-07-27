@@ -1504,8 +1504,8 @@ export class BotService {
     return this.bot;
   }
 
-  public launch() {
-    return this.bot.launch();
+  public launch(opts?: any) {
+    return this.bot.launch(opts);
   }
 
   public stop(reason: string) {

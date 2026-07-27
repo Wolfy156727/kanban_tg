@@ -8,6 +8,7 @@ import { EventsController } from './EventsController';
 import { VoiceController } from './VoiceController';
 import { authMiddleware } from './middleware';
 import { upload, voiceUpload } from './multer';
+import { botWebhook } from '../botWebhook';
 
 const router = Router();
 
@@ -16,6 +17,12 @@ router.post('/auth/login', AuthController.login);
 router.get('/health', (req, res) => res.json({ status: 'ok', version: '1.0.2' }));
 // SSE live board updates (auth via ?token= — EventSource can't set headers)
 router.get('/events', EventsController.stream);
+// Telegram webhook — PUBLIC (must be before authMiddleware); the handler is
+// wired from index.ts and verifies the secret itself.
+router.post('/bot/:secret', (req, res) => {
+  if (botWebhook.handler) botWebhook.handler(req, res);
+  else res.sendStatus(503);
+});
 
 // Protected routes
 router.use(authMiddleware);
