@@ -69,6 +69,10 @@ async function main() {
         // Long-polling with self-healing: a 409 conflict during a deploy overlap
         // used to reject launch() permanently, leaving the bot deaf until the
         // next restart. Now it retries with backoff and drops the stale poll.
+        // Clear any webhook first — getUpdates errors out while one is set.
+        // Polling (outbound RU->Telegram) is more reliable than webhook on a
+        // Russian host, where Telegram->server inbound connections time out.
+        await bot.telegram.deleteWebhook({ drop_pending_updates: false }).catch(() => {});
         const launchPolling = () => {
           botService.launch({ dropPendingUpdates: true } as any)
             .then(() => console.log('Telegram Bot launch() resolved (bot stopped)'))
