@@ -21,6 +21,9 @@ export interface BotContext extends Scenes.WizardContext {
 
 export class BotService {
   private bot: Telegraf<BotContext>;
+  // Admin broadcast compose state (ephemeral, admin-only, single admin).
+  private awaitBroadcast = new Set<string>();
+  private pendingBroadcast = new Map<string, string>();
 
   constructor(token: string) {
     // Voice processing (download + transcription + analysis) can exceed Telegraf's
@@ -504,6 +507,42 @@ export class BotService {
       await ctx.reply(`👥 Доступ к боту:\n\n${lines.join('\n')}`, { parse_mode: 'HTML' });
     });
 
+    // Broadcast a message to all allowed users (admin only), with preview,
+    // confirmation and a delivery report.
+    this.bot.command('broadcast', async (ctx) => {
+      if (!(await requireAdmin(ctx))) return;
+      this.awaitBroadcast.add(String(ctx.from.id));
+      await ctx.reply('📢 Пришлите текст рассылки одним сообщением — покажу предпросмотр и число получателей перед отправкой. (Отмена: /start)');
+    });
+
+    this.bot.action('a=bccancel', async (ctx: any) => {
+      this.pendingBroadcast.delete(String(ctx.from.id));
+      await ctx.editMessageReplyMarkup(undefined).catch(() => {});
+      await ctx.answerCbQuery('Рассылка отменена');
+    });
+
+    this.bot.action('a=bcsend', async (ctx: any) => {
+      if (!BotAccessService.isAdmin(ctx.from.id)) { await ctx.answerCbQuery('Только для администратора'); return; }
+      const text = this.pendingBroadcast.get(String(ctx.from.id));
+      if (!text) { await ctx.answerCbQuery('Текст не найден — начните заново: /broadcast'); return; }
+      this.pendingBroadcast.delete(String(ctx.from.id));
+      await ctx.answerCbQuery('Отправляю…');
+      await ctx.editMessageReplyMarkup(undefined).catch(() => {});
+
+      const recipients = await this.broadcastRecipients();
+      let ok = 0, fail = 0;
+      for (const id of recipients) {
+        try {
+          await this.bot.telegram.sendMessage(id, text);
+          ok++;
+        } catch {
+          fail++; // user hasn't started the bot or blocked it
+        }
+        await new Promise((r) => setTimeout(r, 45)); // ~22 msg/s, under Telegram's cap
+      }
+      await ctx.reply(`✅ Рассылка завершена.\nДоставлено: ${ok}\nНе доставлено: ${fail} (не запускали бота или заблокировали).`);
+    });
+
     // Engagement stats — counts only, never task content (privacy by design).
     this.bot.command('stats', async (ctx) => {
       if (!(await requireAdmin(ctx))) return;
@@ -863,6 +902,15 @@ export class BotService {
     await this.processTranscript(ctx, text);
   }
 
+  /** Telegram ids allowed to use the bot: env allowlist + bot_access 'allowed'. */
+  private async broadcastRecipients(): Promise<string[]> {
+    const ids = new Set<string>();
+    (process.env.BOT_ALLOWLIST || '').split(/[,;\s]+/).filter((x) => /^\d+$/.test(x)).forEach((x) => ids.add(x));
+    const rows = await prisma.botAccess.findMany({ where: { status: 'allowed' }, select: { userId: true } });
+    rows.forEach((r) => ids.add(r.userId.toString()));
+    return [...ids];
+  }
+
   /** IANA timezone of a user (User.tz) with the server default as fallback. */
   private async userTz(userId: number | bigint): Promise<string> {
     const user = await prisma.user.findUnique({
@@ -916,6 +964,25 @@ export class BotService {
     // Plain text: card-reply edits, awaited inputs, clarification answers.
     // State lives in the DB (BotUserState), so restarts don't lose dialogs.
     this.bot.on(message('text'), async (ctx: any, next) => {
+      // Admin composing a broadcast: capture this message as the text and
+      // show a preview + confirm buttons (must run before task parsing).
+      if (this.awaitBroadcast.has(String(ctx.from.id)) && BotAccessService.isAdmin(ctx.from.id)) {
+        this.awaitBroadcast.delete(String(ctx.from.id));
+        this.pendingBroadcast.set(String(ctx.from.id), ctx.message.text);
+        const count = (await this.broadcastRecipients()).length;
+        await ctx.reply(
+          `📢 <b>Предпросмотр рассылки</b> (получателей: ${count}):\n\n${escapeHtml(ctx.message.text)}`,
+          {
+            parse_mode: 'HTML',
+            reply_markup: { inline_keyboard: [[
+              { text: '📤 Отправить', callback_data: 'a=bcsend' },
+              { text: '✖️ Отмена', callback_data: 'a=bccancel' },
+            ]] },
+          }
+        );
+        return;
+      }
+
       // Replying to a task card edits that task ("перенеси на завтра", …).
       if (await this.tryHandleCardReply(ctx, ctx.message.text)) return;
 
