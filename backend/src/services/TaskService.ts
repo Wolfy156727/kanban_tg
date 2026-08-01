@@ -136,6 +136,15 @@ export class TaskService {
     if (data.dueAt !== undefined && +new Date(data.dueAt ?? 0) !== +new Date(oldTask.dueAt ?? 0)) {
       data.overdueNudgeCount = 0;
       data.overdueNotifiedAt = null;
+
+      // Moving the deadline moves its reminder with it: shift the explicit
+      // reminderAt by the same delta (unless the caller sets a new reminder).
+      // So "перенести на завтра" also moves "напомни в 14:00" to tomorrow 14:00
+      // instead of leaving it at the old, now-passed time.
+      if (data.reminderAt === undefined && oldTask.reminderAt && oldTask.dueAt && data.dueAt) {
+        const delta = +new Date(data.dueAt) - +new Date(oldTask.dueAt);
+        if (delta !== 0) data.reminderAt = new Date(new Date(oldTask.reminderAt).getTime() + delta);
+      }
     }
 
     const task = await prisma.task.update({

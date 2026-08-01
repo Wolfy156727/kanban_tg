@@ -100,7 +100,7 @@ export default function BoardSwitcher({ workspaces, currentBoardId, boardName, o
                         >
                           <span
                             className="w-2.5 h-2.5 rounded-full shrink-0 ring-2 ring-white/20"
-                            style={{ backgroundColor: board.color || '#2563EB' }}
+                            style={{ backgroundColor: board.color || '#16A34A' }}
                           />
                           <span className="text-[12px] font-medium truncate flex-1">{board.name}</span>
                           {active && <Check size={15} className="shrink-0" />}

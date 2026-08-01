@@ -15,11 +15,14 @@ export const Sidebar = ({ activeTab, setActiveTab, breakpoint, user }: SidebarPr
   return (
     <aside className="w-72 border-r border-brand-border/50 h-screen sticky top-0 flex flex-col bg-surface shadow-sm">
       <div className="p-6 pb-8">
-        <h1 className="text-2xl font-medium tracking-tighter uppercase flex items-center gap-3">
-          <div className="w-8 h-8 bg-brand-accent rounded-xl flex items-center justify-center text-white shadow-brand-sm">
+        <h1 className="flex items-center gap-3">
+          <div className="w-8 h-8 bg-brand-accent rounded-xl flex items-center justify-center text-white shadow-brand-sm shrink-0">
             <Hash size={18} strokeWidth={3} />
           </div>
-          {t('app_title')}
+          <div className="flex flex-col leading-none">
+            <span className="text-2xl font-serif italic tracking-tight text-brand-text">{t('app_title')}</span>
+            <span className="text-[10px] font-medium uppercase tracking-[0.35em] text-brand-accent mt-1">ИМПУЛЬС-К</span>
+          </div>
         </h1>
       </div>
       <nav className="flex-1 px-4 space-y-1">

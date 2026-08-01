@@ -4,7 +4,7 @@ import { initReactI18next } from 'react-i18next';
 const resources = {
   en: {
     translation: {
-      "app_title": "TG-TASK",
+      "app_title": "Kanban",
       "board": "Board",
       "tasks": "Tasks",
       "inbox": "Inbox",
@@ -236,7 +236,7 @@ const resources = {
   },
   ru: {
     translation: {
-      "app_title": "TG-TASK",
+      "app_title": "Kanban",
       "board": "Доска",
       "tasks": "Задачи",
       "inbox": "Входящие",

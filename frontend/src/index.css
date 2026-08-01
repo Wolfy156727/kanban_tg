@@ -44,7 +44,8 @@
   --text: #0f172a;
   --text-muted: #64748b;
   --border: rgba(15, 23, 42, 0.1);
-  --accent: #4f46e5;
+  /* ИМПУЛЬС-К brand green (single source of truth — change here to retune). */
+  --accent: #16a34a;
   --accent-text: #ffffff;
   --danger: #ef4444;
   --success: #10b981;
@@ -62,7 +63,8 @@ body {
   --text: var(--tg-theme-text-color, #0f172a);
   --text-muted: var(--tg-theme-hint-color, #64748b);
   --border: var(--tg-theme-section-separator-color, rgba(15, 23, 42, 0.1));
-  --accent: var(--tg-theme-button-color, #4f46e5);
+  /* Brand green stays fixed — don't inherit Telegram's blue button color. */
+  --accent: #16a34a;
   --accent-text: var(--tg-theme-button-text-color, #ffffff);
 }
 
@@ -74,7 +76,7 @@ body {
     --text: #f1f5f9;
     --text-muted: #94a3b8;
     --border: rgba(241, 245, 249, 0.1);
-    --accent: #6366f1;
+    --accent: #22c55e;
   }
 }
 
@@ -85,7 +87,7 @@ body.dark {
   --text: #f1f5f9;
   --text-muted: #94a3b8;
   --border: rgba(241, 245, 249, 0.1);
-  --accent: #6366f1;
+  --accent: #22c55e;
 }
 
 body {

@@ -16,7 +16,7 @@ export function useAppLogic() {
   const [activeTab, setActiveTab] = useState('kanban');
   const [selectedTask, setSelectedTask] = useState<any>(null);
   const [columns, setColumns] = useState<any[]>([]);
-  const [boardColor, setBoardColor] = useState('#2563EB');
+  const [boardColor, setBoardColor] = useState('#16A34A');
   const [boardName, setBoardName] = useState('');
   const [workspaces, setWorkspaces] = useState<any[]>([]);
   const [tasks, setTasks] = useState<any[]>([]);
@@ -82,7 +82,7 @@ export function useAppLogic() {
         }
         setColumns(cachedCols);
         setTasks(parsed.tasks || []);
-        setBoardColor(parsed.color || '#2563EB');
+        setBoardColor(parsed.color || '#16A34A');
       } catch (e) { console.error('Cache parse error', e); }
     }
 
@@ -106,7 +106,7 @@ export function useAppLogic() {
       }
       
       setColumns(newCols);
-      setBoardColor(boardData.color || '#2563EB');
+      setBoardColor(boardData.color || '#16A34A');
       setBoardName(boardData.name || '');
       setWorkspaces(wsData);
       setTasks(tasksData);
@@ -114,7 +114,7 @@ export function useAppLogic() {
       localStorage.setItem(`board_cache_${bId}`, JSON.stringify({
         columns: newCols,
         tasks: tasksData,
-        color: boardData.color || '#2563EB'
+        color: boardData.color || '#16A34A'
       }));
 
       const targetWsId = wsId || workspaceId || localStorage.getItem('workspaceId');

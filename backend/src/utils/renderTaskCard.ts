@@ -88,14 +88,16 @@ export function renderReminderText(task: RenderableTask, tz?: string): string {
 }
 
 export function getTaskCardButtons(taskId: string, version: number) {
-  // Only actions that actually have handlers — a button that does nothing
-  // is worse than no button.
+  // Personal-task actions (no assignee while we test on personal tasks).
   return {
     inline_keyboard: [
       [
         { text: '✅ Готово', callback_data: `a=sd;t=${taskId};v=${version}` },
+        { text: '📅 На завтра', callback_data: `a=tm;t=${taskId}` },
+      ],
+      [
         { text: '🗓 На сегодня', callback_data: `a=si;t=${taskId};v=${version}` },
-        { text: '👤 Назначить', callback_data: `a=ad;t=${taskId}` },
+        { text: '⏰ Отложить', callback_data: `a=sn;t=${taskId}` },
       ],
     ],
   };
@@ -110,6 +112,10 @@ export function getVoiceTaskCardButtons(taskId: string, version: number) {
   const rows: any[] = [
     [
       { text: '✅ Выполнено', callback_data: `a=sd;t=${taskId};v=${version}` },
+      { text: '📅 На завтра', callback_data: `a=tm;t=${taskId}` },
+    ],
+    [
+      { text: '🗓 На сегодня', callback_data: `a=si;t=${taskId};v=${version}` },
       { text: '⏰ Отложить', callback_data: `a=sn;t=${taskId}` },
     ],
   ];

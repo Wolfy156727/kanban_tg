@@ -126,7 +126,7 @@ export default function ArchiveView({ token, boardId, onSelectTask }: ArchiveVie
                   )}
                   <span className="flex items-center gap-1 text-[9px] font-medium uppercase tracking-widest text-brand-muted/50">
                     <Clock size={10} />
-                    {new Date(task.updatedAt).toLocaleDateString([], { day: 'numeric', month: 'short' })}
+                    {new Date(task.createdAt || task.updatedAt).toLocaleDateString([], { day: 'numeric', month: 'short' })}
                   </span>
                 </div>
               </div>

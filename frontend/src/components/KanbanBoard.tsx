@@ -418,7 +418,7 @@ const SortableColumn = ({
 };
 
 const KanbanBoard = memo(({
-  token, workspaceId, boardId, columns, tasks, boardColor = '#2563EB',
+  token, workspaceId, boardId, columns, tasks, boardColor = '#16A34A',
   onTasksChange, onColumnsChange, onSelectTask, onTaskPatch, onTaskDelete
 }: {
   token: string, workspaceId: string | null, boardId: string | null,

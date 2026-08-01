@@ -1,12 +1,12 @@
 {
-  "name": "TG-Task Канбан",
-  "short_name": "TG-Task",
+  "name": "KANBAN · ИМПУЛЬС-К",
+  "short_name": "KANBAN",
   "description": "Задачи, напоминания и канбан-доска",
   "scope": "/miniappkanban/",
   "display": "standalone",
   "orientation": "portrait",
   "background_color": "#0b1220",
-  "theme_color": "#2563EB",
+  "theme_color": "#16A34A",
   "icons": [
     { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
     { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },

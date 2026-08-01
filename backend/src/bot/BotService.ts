@@ -804,6 +804,26 @@ export class BotService {
       await ctx.answerCbQuery('Задача поставлена на сегодня 🗓');
     });
 
+    // Handling a=tm;t=... («На завтра»): move the deadline to tomorrow, keeping
+    // the clock time (or 10:00 if none). updateTask shifts the reminder with it.
+    this.bot.action(/a=tm;t=(.*)/, async (ctx: any) => {
+      const taskId = ctx.match[1];
+      const task = await prisma.task.findUnique({ where: { id: taskId } });
+      if (!task || task.isDeleted) {
+        return ctx.answerCbQuery('Задача не найдена.');
+      }
+      const tz = await this.userTz(ctx.from.id);
+      const { start } = todayRange(tz);
+      // Tomorrow, same local calendar day + one; preserve existing clock time.
+      const dueAt = new Date(start.getTime() + 24 * 60 * 60 * 1000);
+      if (task.dueAt) {
+        const prev = new Date(task.dueAt);
+        dueAt.setUTCHours(prev.getUTCHours(), prev.getUTCMinutes(), 0, 0);
+      }
+      await TaskService.updateTask(taskId, { dueAt }, BigInt(ctx.from.id));
+      await ctx.answerCbQuery('Перенесено на завтра 📅');
+    });
+
     // Handling a=ad;t=... (assignDialog/Self)
     this.bot.action(/a=ad;t=(.*)/, async (ctx: any) => {
       const taskId = ctx.match[1];
