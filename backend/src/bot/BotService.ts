@@ -111,11 +111,18 @@ export class BotService {
             reject(Object.assign(new Error(`${method} timed out after ${budget}ms`), { code: 'ETIMEDOUT_LOCAL' }));
           }, budget);
         });
+        const startedAt = Date.now();
         try {
-          return await Promise.race([
+          const res = await Promise.race([
             callApi(method, payload, { ...opts, signal: opts.signal ?? ac.signal }),
             bounded,
           ]);
+          // Timing was invisible before, so "the bot is slow" could not be
+          // told apart from "the bot is broken". Only slow calls are logged —
+          // a healthy one is ~0.08s and would just be noise.
+          const ms = Date.now() - startedAt;
+          if (ms > 1000) console.warn(`[BOT] ${method}: slow — ${ms}ms on attempt ${attempt}`);
+          return res;
         } catch (err: any) {
           // Never reached Telegram — safe to resend as often as needed.
           if (attempt < MAX_ATTEMPTS && isConnectFailure(err)) {
