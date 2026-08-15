@@ -29,6 +29,7 @@ export class BotService {
     // Voice processing (download + transcription + analysis) can exceed Telegraf's
     // default 90s handler timeout on slow networks, so raise it.
     this.bot = new Telegraf<BotContext>(token, { handlerTimeout: 300_000 });
+    this.hardenApiCalls();
     this.setupMiddlewares();
     this.setupScenes();
     this.setupCommands();
@@ -36,6 +37,63 @@ export class BotService {
     this.setupCallbackHandlers();
     this.setupVoiceHandlers();
     this.setupFallback(); // MUST be last: catch-all for unmatched callbacks
+  }
+
+  /**
+   * Roughly one in three outbound connections from this host to
+   * api.telegram.org never completes the TCP handshake (measured: two probes at
+   * ~0.2s, the third dead). Telegraf sets no request timeout, so a reply that
+   * lands in one of those holes hangs until the OS gives up minutes later — the
+   * user just sees the bot say nothing, and nothing reaches the log.
+   *
+   * Wrapping callApi covers every outbound call at once (replies, card edits,
+   * reminders, answerCbQuery) instead of each call site remembering to.
+   *
+   * The retry is deliberately limited to failures where the connection was
+   * never established, so the request cannot have reached Telegram and a second
+   * attempt cannot duplicate a message. Our own timeout is a last-resort bound
+   * and is NOT retried: by then the request may well have been delivered.
+   */
+  private hardenApiCalls() {
+    const CALL_TIMEOUT_MS = 20_000;
+    const tg: any = this.bot.telegram;
+    const callApi = tg.callApi.bind(tg);
+
+    const isConnectFailure = (err: any) => {
+      const code = err?.cause?.code || err?.code;
+      return (
+        err?.name === 'ConnectTimeoutError' ||
+        ['ETIMEDOUT', 'ECONNREFUSED', 'ECONNRESET', 'EAI_AGAIN', 'ENETUNREACH', 'EHOSTUNREACH'].includes(code)
+      );
+    };
+
+    tg.callApi = async (method: string, payload: any, opts: any = {}) => {
+      // getUpdates is a long poll — it is *supposed* to hang for its own
+      // timeout (~50s). Bounding it at CALL_TIMEOUT_MS would abort every poll
+      // and break polling mode outright, so give it its own margin.
+      const budget = method === 'getUpdates'
+        ? (Number(payload?.timeout) || 50) * 1000 + 10_000
+        : CALL_TIMEOUT_MS;
+
+      for (let attempt = 1; ; attempt++) {
+        const ac = new AbortController();
+        const timer = setTimeout(() => ac.abort(), budget);
+        try {
+          return await callApi(method, payload, { ...opts, signal: opts.signal ?? ac.signal });
+        } catch (err: any) {
+          if (attempt === 1 && isConnectFailure(err)) {
+            console.warn(`[BOT] ${method}: could not connect to Telegram (${err?.cause?.code || err?.name}), retrying once`);
+            continue;
+          }
+          if (ac.signal.aborted) {
+            console.error(`[BOT] ${method}: timed out after ${budget}ms`);
+          }
+          throw err;
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+    };
   }
 
   /**
