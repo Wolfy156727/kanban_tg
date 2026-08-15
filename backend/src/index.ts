@@ -68,14 +68,18 @@ async function startPolling(reason: string) {
 }
 
 /**
- * A webhook that Telegram cannot reach fails *silently*: the process is healthy,
- * the logs are quiet, and the bot is simply deaf — it went unnoticed for nine
- * days once. Poll getWebhookInfo and fall back to long-polling as soon as
- * Telegram reports delivery errors or updates piling up.
+ * A webhook that Telegram cannot reach fails *silently*: the process stays
+ * healthy, the logs stay quiet, and the bot is simply deaf — nothing on this
+ * side would ever say so. Report Telegram's own view of delivery every 5 min so
+ * the failure is at least visible in the log.
+ *
+ * Deliberately does NOT switch modes on its own. Delivery errors here are
+ * usually one-off blips on the RU route that Telegram retries through, and
+ * flipping a working webhook into polling would be the bigger outage.
  */
 function watchWebhookHealth() {
   const CHECK_EVERY_MS = 5 * 60_000;
-  const ERROR_WINDOW_S = 15 * 60; // a delivery error this recent means it's broken now
+  const ERROR_WINDOW_S = 15 * 60; // a delivery error this recent means it's failing now
   const MAX_PENDING = 20;
 
   const check = async () => {
@@ -83,13 +87,12 @@ function watchWebhookHealth() {
     try {
       const info: any = await bot.telegram.getWebhookInfo();
       const errAgeS = info.last_error_date ? Date.now() / 1000 - info.last_error_date : Infinity;
-      const stuck = errAgeS < ERROR_WINDOW_S || (info.pending_update_count || 0) > MAX_PENDING;
-      if (stuck) {
+      if (errAgeS < ERROR_WINDOW_S || (info.pending_update_count || 0) > MAX_PENDING) {
         console.error(
-          `[webhook] unhealthy — pending=${info.pending_update_count}, last_error="${info.last_error_message}"; falling back to polling`
+          `[webhook] Telegram reports trouble — pending=${info.pending_update_count}, ` +
+          `last_error="${info.last_error_message}" (${Math.round(errAgeS)}s ago). ` +
+          'If this repeats, switch BOT_MODE off webhook and restart to use polling.'
         );
-        botWebhook.handler = null;
-        await startPolling('webhook delivery is failing');
       }
     } catch (err: any) {
       console.error('[webhook] getWebhookInfo failed:', err?.description || err?.message || err);
