@@ -120,6 +120,9 @@ export class BotService {
       'sendAnimation', 'sendMediaGroup', 'getFile',
     ]);
     const MAX_ATTEMPTS = 3;
+    // Telegram voids a callback query after ~15s; past that the answer is
+    // refused as "query is too old", so there is nothing to wait around for.
+    const ANSWER_CB_TIMEOUT_MS = 15_000;
     // Retrying the instant a connection fails just throws more attempts at
     // whatever is already refusing them. Back off between tries instead.
     const pause = (attempt: number) => new Promise((r) => setTimeout(r, attempt * 1000));
@@ -142,6 +145,22 @@ export class BotService {
     };
 
     tg.callApi = async (method: string, payload: any, opts: any = {}) => {
+      // Acknowledging a button tap is cosmetic — it stops Telegram's spinner —
+      // and Telegram expires the callback query after ~15s. Two consequences:
+      // a retry can only ever earn "query is too old", and, worse, handlers
+      // are written as `await ctx.answerCbQuery(); await <the real work>`, so
+      // waiting on a doomed acknowledgement holds the actual action hostage
+      // for the whole budget. Dispatch it and return at once: the tap does its
+      // job immediately, and the spinner clears if the ack gets through.
+      if (method === 'answerCallbackQuery') {
+        const ac = new AbortController();
+        const timer = setTimeout(() => ac.abort(), ANSWER_CB_TIMEOUT_MS);
+        Promise.resolve(callApi(method, payload, { ...opts, signal: opts.signal ?? ac.signal }))
+          .catch((err: any) => console.warn(`[BOT] answerCallbackQuery did not land: ${err?.description || err?.message || err}`))
+          .finally(() => clearTimeout(timer));
+        return true as any;
+      }
+
       // getUpdates is a long poll — it is *supposed* to hang for its own
       // timeout (~50s). Bounding it at CALL_TIMEOUT_MS would abort every poll
       // and break polling mode outright, so give it its own margin.

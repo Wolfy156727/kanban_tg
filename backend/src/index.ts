@@ -78,7 +78,11 @@ async function startPolling(reason: string) {
  * flipping a working webhook into polling would be the bigger outage.
  */
 function watchWebhookHealth() {
-  const CHECK_EVERY_MS = 5 * 60_000;
+  // Every 5 minutes was too eager: when the path to Telegram is failing, each
+  // check burns two doomed calls, competing for the few connections that do
+  // get through — button taps lose that race. Half-hourly is plenty to notice
+  // a webhook that has gone dead.
+  const CHECK_EVERY_MS = 30 * 60_000;
   const ERROR_WINDOW_S = 15 * 60; // a delivery error this recent means it's failing now
   const MAX_PENDING = 20;
 
