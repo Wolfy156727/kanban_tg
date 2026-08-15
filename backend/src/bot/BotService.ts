@@ -28,7 +28,10 @@ export class BotService {
   constructor(token: string) {
     // Voice processing (download + transcription + analysis) can exceed Telegraf's
     // default 90s handler timeout on slow networks, so raise it.
-    this.bot = new Telegraf<BotContext>(token, { handlerTimeout: 300_000 });
+    this.bot = new Telegraf<BotContext>(token, {
+      handlerTimeout: 300_000,
+      telegram: BotService.telegramTransportOptions(),
+    });
     this.hardenApiCalls();
     this.setupMiddlewares();
     this.setupScenes();
@@ -40,11 +43,57 @@ export class BotService {
   }
 
   /**
-   * Roughly one in three outbound connections from this host to
-   * api.telegram.org never completes the TCP handshake (measured: two probes at
-   * ~0.2s, the third dead). Telegraf sets no request timeout, so a reply that
-   * lands in one of those holes hangs until the OS gives up minutes later — the
-   * user just sees the bot say nothing, and nothing reaches the log.
+   * Route calls to Telegram around a broken path.
+   *
+   * On 2026-08-15 this host stopped being able to open TCP connections to any
+   * api.telegram.org address (SYN unanswered) while every other destination
+   * stayed fast, so the bot could only reply on the few connections that got
+   * through. Nothing in the process can fix that — the traffic has to leave by
+   * another route. Both options below are off unless configured, so the
+   * default behaviour is unchanged.
+   *
+   * TELEGRAM_API_ROOT — a relay that reverse-proxies to api.telegram.org
+   *   (e.g. https://relay.example.com). Simplest: needs only an nginx vhost on
+   *   any host with working Telegram connectivity, and no proxy protocol.
+   * TELEGRAM_PROXY_URL — an ordinary HTTP/HTTPS proxy
+   *   (e.g. http://user:pass@host:3128) used as the outbound agent.
+   *
+   * Set one, not both; if both are given the relay wins, since it needs no
+   * proxy support on the far end.
+   */
+  private static telegramTransportOptions(): any {
+    const opts: any = {};
+
+    const apiRoot = (process.env.TELEGRAM_API_ROOT || '').trim();
+    if (apiRoot) {
+      opts.apiRoot = apiRoot.replace(/\/+$/, '');
+      console.log(`[BOT] routing Telegram API via relay: ${opts.apiRoot}`);
+      return opts;
+    }
+
+    const proxyUrl = (process.env.TELEGRAM_PROXY_URL || '').trim();
+    if (proxyUrl) {
+      try {
+        // Required lazily: a missing package must disable the proxy, not stop
+        // the bot from starting at all.
+        const { HttpsProxyAgent } = require('https-proxy-agent');
+        opts.agent = new HttpsProxyAgent(proxyUrl, { keepAlive: true, keepAliveMsecs: 10_000 });
+        // Credentials may be embedded in the URL — never log them.
+        console.log(`[BOT] routing Telegram API via proxy host: ${new URL(proxyUrl).host}`);
+      } catch (err: any) {
+        console.error('[BOT] TELEGRAM_PROXY_URL is set but the proxy agent could not be created — going direct:', err?.message || err);
+      }
+    }
+
+    return opts;
+  }
+
+  /**
+   * Connections from this host to api.telegram.org fail unpredictably — from a
+   * quarter of attempts to all of them, varying over minutes. Telegraf sets no
+   * request timeout, so a reply landing in one of those holes hangs until the
+   * OS gives up minutes later — the user just sees the bot say nothing, and
+   * nothing reaches the log.
    *
    * Wrapping callApi covers every outbound call at once (replies, card edits,
    * reminders, answerCbQuery) instead of each call site remembering to.
@@ -71,6 +120,9 @@ export class BotService {
       'sendAnimation', 'sendMediaGroup', 'getFile',
     ]);
     const MAX_ATTEMPTS = 3;
+    // Retrying the instant a connection fails just throws more attempts at
+    // whatever is already refusing them. Back off between tries instead.
+    const pause = (attempt: number) => new Promise((r) => setTimeout(r, attempt * 1000));
     const tg: any = this.bot.telegram;
     const callApi = tg.callApi.bind(tg);
 
@@ -128,6 +180,7 @@ export class BotService {
           // Never reached Telegram — safe to resend as often as needed.
           if (attempt < MAX_ATTEMPTS && isConnectFailure(err)) {
             console.warn(`[BOT] ${method}: could not connect to Telegram (${err?.cause?.code || err?.name}), attempt ${attempt}/${MAX_ATTEMPTS}`);
+            await pause(attempt);
             continue;
           }
 
@@ -140,6 +193,7 @@ export class BotService {
           // a longer budget, so a merely slow call is not cut off twice.
           if (attempt === 1 && err?.code === 'ETIMEDOUT_LOCAL') {
             console.warn(`[BOT] ${method}: no response in ${budget}ms, retrying once`);
+            await pause(attempt);
             continue;
           }
 
