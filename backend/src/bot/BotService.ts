@@ -59,11 +59,18 @@ export class BotService {
     const tg: any = this.bot.telegram;
     const callApi = tg.callApi.bind(tg);
 
+    // Retry only what provably never reached Telegram, so a resend cannot
+    // duplicate a message. DNS and refused/unreachable failures qualify
+    // outright — nothing was ever sent. ETIMEDOUT/ECONNRESET only qualify
+    // while still connecting ("connect ETIMEDOUT ..."); the same codes after a
+    // connection is up could mean the request did arrive.
     const isConnectFailure = (err: any) => {
       const code = err?.cause?.code || err?.code;
+      if (['EAI_AGAIN', 'ECONNREFUSED', 'ENETUNREACH', 'EHOSTUNREACH'].includes(code)) return true;
+      if (err?.name === 'ConnectTimeoutError') return true;
       return (
-        err?.name === 'ConnectTimeoutError' ||
-        ['ETIMEDOUT', 'ECONNREFUSED', 'ECONNRESET', 'EAI_AGAIN', 'ENETUNREACH', 'EHOSTUNREACH'].includes(code)
+        ['ETIMEDOUT', 'ECONNRESET'].includes(code) &&
+        /(^|\s)connect\s/.test(String(err?.message || ''))
       );
     };
 
@@ -77,9 +84,22 @@ export class BotService {
 
       for (let attempt = 1; ; attempt++) {
         const ac = new AbortController();
-        const timer = setTimeout(() => ac.abort(), budget);
+        let timer: NodeJS.Timeout | undefined;
+        // Belt and braces: the signal asks the request to stop, and the race
+        // guarantees the caller is freed even if this telegraf/node-fetch
+        // version ignores the signal. Without the race a hung socket would
+        // still block the handler for minutes.
+        const bounded = new Promise<never>((_, reject) => {
+          timer = setTimeout(() => {
+            ac.abort();
+            reject(Object.assign(new Error(`${method} timed out after ${budget}ms`), { code: 'ETIMEDOUT_LOCAL' }));
+          }, budget);
+        });
         try {
-          return await callApi(method, payload, { ...opts, signal: opts.signal ?? ac.signal });
+          return await Promise.race([
+            callApi(method, payload, { ...opts, signal: opts.signal ?? ac.signal }),
+            bounded,
+          ]);
         } catch (err: any) {
           if (attempt === 1 && isConnectFailure(err)) {
             console.warn(`[BOT] ${method}: could not connect to Telegram (${err?.cause?.code || err?.name}), retrying once`);
