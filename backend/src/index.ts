@@ -38,6 +38,67 @@ const syncWorker = new CardSyncWorker(bot as any);
 const reminderWorker = new ReminderWorker(bot as any);
 
 const PORT = process.env.PORT || 3001;
+// nginx is the only front door (it proxies to 127.0.0.1:PORT). Binding the app
+// to 0.0.0.0 also published the API on the public IP over plain HTTP, with no
+// TLS and bypassing the nginx config — internet scanners were already hitting
+// it. Loopback by default; override with BIND_HOST if a box ever needs more.
+const BIND_HOST = process.env.BIND_HOST || '127.0.0.1';
+
+// Long-polling with self-healing: a 409 conflict during a deploy overlap used
+// to reject launch() permanently, leaving the bot deaf until the next restart.
+// Now it retries with backoff and drops the stale poll. Clear any webhook first
+// — getUpdates errors out while one is set. Polling (outbound RU->Telegram) is
+// more reliable than webhook on a Russian host, where Telegram->server inbound
+// connections time out.
+let pollingStarted = false;
+async function startPolling(reason: string) {
+  if (pollingStarted) return;
+  pollingStarted = true;
+  await bot.telegram.deleteWebhook({ drop_pending_updates: false }).catch(() => {});
+  const launchPolling = () => {
+    botService.launch({ dropPendingUpdates: true } as any)
+      .then(() => console.log('Telegram Bot launch() resolved (bot stopped)'))
+      .catch((err: any) => {
+        console.error('Polling launch failed, retry in 15s:', err?.description || err?.message || err);
+        setTimeout(launchPolling, 15000);
+      });
+  };
+  console.log(`Starting Telegram Bot (long polling, self-healing) — ${reason}`);
+  launchPolling();
+}
+
+/**
+ * A webhook that Telegram cannot reach fails *silently*: the process is healthy,
+ * the logs are quiet, and the bot is simply deaf — it went unnoticed for nine
+ * days once. Poll getWebhookInfo and fall back to long-polling as soon as
+ * Telegram reports delivery errors or updates piling up.
+ */
+function watchWebhookHealth() {
+  const CHECK_EVERY_MS = 5 * 60_000;
+  const ERROR_WINDOW_S = 15 * 60; // a delivery error this recent means it's broken now
+  const MAX_PENDING = 20;
+
+  const check = async () => {
+    if (pollingStarted) return;
+    try {
+      const info: any = await bot.telegram.getWebhookInfo();
+      const errAgeS = info.last_error_date ? Date.now() / 1000 - info.last_error_date : Infinity;
+      const stuck = errAgeS < ERROR_WINDOW_S || (info.pending_update_count || 0) > MAX_PENDING;
+      if (stuck) {
+        console.error(
+          `[webhook] unhealthy — pending=${info.pending_update_count}, last_error="${info.last_error_message}"; falling back to polling`
+        );
+        botWebhook.handler = null;
+        await startPolling('webhook delivery is failing');
+      }
+    } catch (err: any) {
+      console.error('[webhook] getWebhookInfo failed:', err?.description || err?.message || err);
+    }
+  };
+
+  setTimeout(check, 60_000); // first check a minute after startup
+  setInterval(check, CHECK_EVERY_MS);
+}
 
 async function main() {
   try {
@@ -65,24 +126,9 @@ async function main() {
             .catch((err: any) => { console.error('setWebhook failed, retry in 15s:', err?.description || err); setTimeout(setHook, 15000); });
         await bot.telegram.deleteWebhook({ drop_pending_updates: false }).catch(() => {});
         setHook();
+        watchWebhookHealth();
       } else {
-        // Long-polling with self-healing: a 409 conflict during a deploy overlap
-        // used to reject launch() permanently, leaving the bot deaf until the
-        // next restart. Now it retries with backoff and drops the stale poll.
-        // Clear any webhook first — getUpdates errors out while one is set.
-        // Polling (outbound RU->Telegram) is more reliable than webhook on a
-        // Russian host, where Telegram->server inbound connections time out.
-        await bot.telegram.deleteWebhook({ drop_pending_updates: false }).catch(() => {});
-        const launchPolling = () => {
-          botService.launch({ dropPendingUpdates: true } as any)
-            .then(() => console.log('Telegram Bot launch() resolved (bot stopped)'))
-            .catch((err: any) => {
-              console.error('Polling launch failed, retry in 15s:', err?.description || err?.message || err);
-              setTimeout(launchPolling, 15000);
-            });
-        };
-        console.log('Starting Telegram Bot (long polling, self-healing)...');
-        launchPolling();
+        await startPolling('BOT_MODE is not webhook');
       }
 
       syncWorker.start();
@@ -92,8 +138,8 @@ async function main() {
     }
 
     // Start Express Server
-    app.listen(Number(PORT), '0.0.0.0', () => {
-      console.log(`Server v1.0.2 is running on http://0.0.0.0:${PORT}`);
+    app.listen(Number(PORT), BIND_HOST, () => {
+      console.log(`Server v1.0.2 is running on http://${BIND_HOST}:${PORT}`);
     });
   } catch (error) {
     console.error('Failed to start server:', error);

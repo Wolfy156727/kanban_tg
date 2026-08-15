@@ -5,12 +5,31 @@ import { WebPushService } from './WebPushService';
 
 const MINI_APP_URL = process.env.MINI_APP_URL || '';
 
+/** Telegraf has no default request timeout; a stalled socket would hang forever. */
+const TG_CALL_TIMEOUT_MS = 15_000;
+
 export class CardSyncWorker {
   private bot: Telegraf;
   private running = false;
 
   constructor(bot: Telegraf) {
     this.bot = bot;
+  }
+
+  /**
+   * RU->Telegram routes stall regularly (the error log is full of send
+   * timeouts). Without a bound, one hung call keeps `running` true forever and
+   * every later tick returns immediately — cards stop updating and
+   * notifications stop arriving until someone restarts the process.
+   */
+  private withTimeout<T>(label: string, p: Promise<T>): Promise<T> {
+    let timer: NodeJS.Timeout;
+    return Promise.race([
+      p.finally(() => clearTimeout(timer)),
+      new Promise<T>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`${label} timeout`)), TG_CALL_TIMEOUT_MS);
+      }),
+    ]);
   }
 
   async processEvents() {
@@ -90,13 +109,13 @@ export class CardSyncWorker {
             for (const msg of task.messages) {
               if (msg.state === 'active') {
                 try {
-                  await this.bot.telegram.editMessageText(
+                  await this.withTimeout('editMessageText', this.bot.telegram.editMessageText(
                     msg.chatId.toString(),
                     msg.botMessageId,
                     undefined,
                     text,
                     { parse_mode: 'HTML', reply_markup: buttons as any }
-                  );
+                  ));
                 } catch (err: any) {
                   if (err.description?.includes('message to edit not found') || err.description?.includes('bot was blocked')) {
                     await (prisma.taskMessage as any).update({
@@ -124,7 +143,7 @@ export class CardSyncWorker {
             const uniqueUsers = [...new Set(userIds.filter(id => id && id !== actorUserId))];
             for (const uid of uniqueUsers) {
               try {
-                await this.bot.telegram.sendMessage(uid!, html, { parse_mode: 'HTML' });
+                await this.withTimeout('sendMessage', this.bot.telegram.sendMessage(uid!, html, { parse_mode: 'HTML' }));
               } catch (err) {
                 console.error(`Failed to notify user ${uid}:`, err);
               }
