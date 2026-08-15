@@ -55,7 +55,21 @@ export class BotService {
    * and is NOT retried: by then the request may well have been delivered.
    */
   private hardenApiCalls() {
-    const CALL_TIMEOUT_MS = 20_000;
+    // A healthy call to Telegram from this host returns in ~0.08s, so waiting
+    // tens of seconds on a stalled one just makes the user stare at nothing.
+    // Budgets escalate per attempt (4s, 8s, 12s): the first cuts a dead
+    // connection loose quickly, while the later, longer ones leave room for a
+    // call that is genuinely slow — TCP recovering from a lost SYN can take a
+    // couple of seconds — so a working request is never killed prematurely.
+    const CALL_TIMEOUT_MS = 4_000;
+    // Uploads are the exception — they legitimately take much longer than a
+    // text reply, and cutting one off at 6s would break voice and attachments.
+    const UPLOAD_TIMEOUT_MS = 90_000;
+    const UPLOAD_METHODS = new Set([
+      'sendVoice', 'sendAudio', 'sendDocument', 'sendPhoto', 'sendVideo',
+      'sendAnimation', 'sendMediaGroup', 'getFile',
+    ]);
+    const MAX_ATTEMPTS = 3;
     const tg: any = this.bot.telegram;
     const callApi = tg.callApi.bind(tg);
 
@@ -78,11 +92,13 @@ export class BotService {
       // getUpdates is a long poll — it is *supposed* to hang for its own
       // timeout (~50s). Bounding it at CALL_TIMEOUT_MS would abort every poll
       // and break polling mode outright, so give it its own margin.
-      const budget = method === 'getUpdates'
-        ? (Number(payload?.timeout) || 50) * 1000 + 10_000
-        : CALL_TIMEOUT_MS;
+      const budgetFor = (attempt: number) =>
+        method === 'getUpdates' ? (Number(payload?.timeout) || 50) * 1000 + 10_000
+        : UPLOAD_METHODS.has(method) ? UPLOAD_TIMEOUT_MS
+        : CALL_TIMEOUT_MS * attempt;
 
       for (let attempt = 1; ; attempt++) {
+        const budget = budgetFor(attempt);
         const ac = new AbortController();
         let timer: NodeJS.Timeout | undefined;
         // Belt and braces: the signal asks the request to stop, and the race
@@ -101,10 +117,24 @@ export class BotService {
             bounded,
           ]);
         } catch (err: any) {
-          if (attempt === 1 && isConnectFailure(err)) {
-            console.warn(`[BOT] ${method}: could not connect to Telegram (${err?.cause?.code || err?.name}), retrying once`);
+          // Never reached Telegram — safe to resend as often as needed.
+          if (attempt < MAX_ATTEMPTS && isConnectFailure(err)) {
+            console.warn(`[BOT] ${method}: could not connect to Telegram (${err?.cause?.code || err?.name}), attempt ${attempt}/${MAX_ATTEMPTS}`);
             continue;
           }
+
+          // Our own deadline. Short budgets fire before node-fetch reports the
+          // underlying connect failure, so refusing to retry here would mean
+          // giving up on precisely the stalls this wrapper exists for. We
+          // cannot prove the request was not delivered, so retry exactly once
+          // and accept that a delivered-but-unacknowledged send may duplicate
+          // — far better than the silence this replaces. The next attempt gets
+          // a longer budget, so a merely slow call is not cut off twice.
+          if (attempt === 1 && err?.code === 'ETIMEDOUT_LOCAL') {
+            console.warn(`[BOT] ${method}: no response in ${budget}ms, retrying once`);
+            continue;
+          }
+
           if (ac.signal.aborted) {
             console.error(`[BOT] ${method}: timed out after ${budget}ms`);
           }
