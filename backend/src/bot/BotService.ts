@@ -55,13 +55,14 @@ export class BotService {
    * and is NOT retried: by then the request may well have been delivered.
    */
   private hardenApiCalls() {
-    // A healthy call to Telegram from this host returns in ~0.08s, so waiting
-    // tens of seconds on a stalled one just makes the user stare at nothing.
-    // Budgets escalate per attempt (4s, 8s, 12s): the first cuts a dead
-    // connection loose quickly, while the later, longer ones leave room for a
-    // call that is genuinely slow — TCP recovering from a lost SYN can take a
-    // couple of seconds — so a working request is never killed prematurely.
-    const CALL_TIMEOUT_MS = 4_000;
+    // Budgets are set from what this link actually does, not from a best case.
+    // Three curl probes once suggested ~0.08s per call; the production log then
+    // showed calls succeeding at 5.8s and others still unfinished at 20s. A 4s
+    // cutoff was therefore killing calls that would have completed and sending
+    // them back into the same lossy path — slower overall than simply waiting.
+    // These budgets are deliberately generous: their job is to stop a call
+    // hanging forever, not to make a slow network fast.
+    const ATTEMPT_BUDGETS_MS = [12_000, 20_000, 30_000];
     // Uploads are the exception — they legitimately take much longer than a
     // text reply, and cutting one off at 6s would break voice and attachments.
     const UPLOAD_TIMEOUT_MS = 90_000;
@@ -95,7 +96,7 @@ export class BotService {
       const budgetFor = (attempt: number) =>
         method === 'getUpdates' ? (Number(payload?.timeout) || 50) * 1000 + 10_000
         : UPLOAD_METHODS.has(method) ? UPLOAD_TIMEOUT_MS
-        : CALL_TIMEOUT_MS * attempt;
+        : ATTEMPT_BUDGETS_MS[Math.min(attempt, ATTEMPT_BUDGETS_MS.length) - 1];
 
       for (let attempt = 1; ; attempt++) {
         const budget = budgetFor(attempt);
