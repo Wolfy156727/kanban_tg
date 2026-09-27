@@ -17,6 +17,7 @@ export function parseDurationToMs(input: string): number | null {
   if (!t) return null;
 
   if (/полчаса/.test(t)) return 30 * MIN;
+  if (/часик/.test(t)) return HOUR;
   if (/час[а-я]*\s+и\s+полчаса/.test(t)) return HOUR + 30 * MIN;
 
   // Find a number: digits first, then a word number.
@@ -45,6 +46,8 @@ export function parseDurationToMs(input: string): number | null {
     if (hasMin) return null; // "минут" without a number is ambiguous
     return null;
   }
+
+  if (/с\s+половиной/.test(t)) num += 0.5;
 
   if (hasWeek) return num * WEEK;
   if (hasDay) return num * DAY;

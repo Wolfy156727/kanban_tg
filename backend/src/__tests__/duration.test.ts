@@ -17,6 +17,7 @@ describe('parseDurationToMs', () => {
     expect(parseDurationToMs('два дня')).toBe(2 * DAY);
     expect(parseDurationToMs('полтора часа')).toBe(1.5 * HOUR);
     expect(parseDurationToMs('пару часов')).toBe(2 * HOUR);
+    expect(parseDurationToMs('через два с половиной часа')).toBe(2.5 * HOUR);
   });
 
   it('handles полчаса and fractions', () => {

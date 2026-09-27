@@ -8,14 +8,14 @@ import { z } from 'zod';
  * Configuration is read from the environment so the same Mistral key that is
  * already used elsewhere on the server can be reused:
  *   MISTRAL_API_KEY            - required for live calls
- *   MISTRAL_MODEL              - chat model for analysis (default mistral-medium-latest)
- *   MISTRAL_FALLBACK_MODEL     - used after the primary model is rate-limited (default mistral-small-latest)
+ *   MISTRAL_MODEL              - chat model for analysis (default mistral-large-latest)
+ *   MISTRAL_FALLBACK_MODEL     - used after the primary model is rate-limited (default mistral-medium-latest)
  *   MISTRAL_TRANSCRIBE_MODEL   - audio model (default voxtral-mini-latest)
  *   MISTRAL_BASE_URL           - API base (default https://api.mistral.ai/v1)
  */
 
 const BASE_URL = (process.env.MISTRAL_BASE_URL || 'https://api.mistral.ai/v1').replace(/\/$/, '');
-const CHAT_MODEL = process.env.MISTRAL_MODEL || 'mistral-medium-latest';
+const CHAT_MODEL = process.env.MISTRAL_MODEL || 'mistral-large-latest';
 const TRANSCRIBE_MODEL = process.env.MISTRAL_TRANSCRIBE_MODEL || 'voxtral-mini-latest';
 
 function getKey(): string {
@@ -73,7 +73,7 @@ async function fetchWithRetry(makeReq: () => Promise<Response>, attempts = 3): P
 
 function chatModels(): string[] {
   const primary = CHAT_MODEL;
-  const fallback = (process.env.MISTRAL_FALLBACK_MODEL || 'mistral-small-latest').trim();
+  const fallback = (process.env.MISTRAL_FALLBACK_MODEL || 'mistral-medium-latest').trim();
   return fallback && fallback !== primary ? [primary, fallback] : [primary];
 }
 
@@ -223,7 +223,13 @@ function buildSystemPrompt(): string {
 - Если пользователь говорит «напомни мне», значит задача предназначена самому автору сообщения.
 - Если пользователь говорит «напомни Ивану», «поставь Ивану задачу», «пусть Сергей сделает», значит задача предназначена другому человеку.
 - Если в сообщении указано время, дата или срок, их нужно преобразовать в конкретную дату и время относительно текущей даты и времени.
+- due_datetime и reminder_datetime — РАЗНЫЕ поля. Дедлайн = когда делать дело. Напоминание = когда пингануть. Не копируй одно в другое без причины.
+- «напомнить за час / за 30 минут / за день» → reminder_datetime = due_datetime минус этот интервал. «на понедельник в 10, напомнить за час» → due 10:00, reminder 09:00.
+- «напомни завтра в час дня оплатить X» без отдельного дедлайна → оба поля = завтра 13:00. Не ставь 09:00.
+- Часы словами: «час дня» = 13:00, «час ночи» = 01:00, «два часа дня» = 14:00, «десять утра» = 10:00, «семь вечера» = 19:00. «час дня» НЕ равно «за час» и НЕ равно утру.
+- «утром» без часа = 09:00 только если час не назван.
 - Примеры обработки дат: «завтра в 10» — конкретная дата относительно текущей; «сегодня до вечера» — сегодня примерно 18:00; «через час» — рассчитать; «в понедельник утром» — ближайший понедельник ~09:00; «на следующей неделе» без дня — отметить, что срок требует уточнения.
+- task_title — только суть («Созвониться с заводом по нержавейке», «Оплатить парковку»). Не тащи в название «создай задачу», день недели, «напомнить за час», время.
 - Если срок выполнения не указан — это НЕ препятствие: создавай задачу без срока, добавь "срок" в missing_fields, но clarification_question оставь null.
 - Если ответственный не указан, но задача звучит как личное напоминание или личная задача, ответственным считается автор сообщения — уточнение не нужно.
 - Уточняющий вопрос (clarification_question) задавай ТОЛЬКО в двух случаях: (1) непонятно, что именно нужно сделать; (2) задача поручается другому человеку, но неясно кому.
@@ -381,6 +387,7 @@ export class MistralService {
 
 Правила:
 - Относительные даты («завтра в 10», «через час», «в понедельник») преобразуй в конкретные, отталкиваясь от текущей даты/времени в часовом поясе пользователя.
+- «час дня» = 13:00, не 09:00. «напомни за час» сдвигает reminder относительно due, а не копирует дедлайн.
 - Меняй только то, о чём явно попросили; остальные поля возвращай null/false.
 - Если пользователь дополняет задачу деталями (не меняя полей) — верни их в add_comment.
 - Не придумывай данных. Не добавляй пояснений вне JSON.`;

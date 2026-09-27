@@ -279,7 +279,8 @@ npm run dev          # http://localhost:5173/miniappkanban/
 | `PORT` | порт API (дефолт `3001`) |
 | `BIND_HOST` | дефолт `127.0.0.1` |
 | `MISTRAL_API_KEY` | разбор и транскрипция |
-| `MISTRAL_MODEL` | основная chat-модель |
+| `MISTRAL_MODEL` | основная chat-модель (`mistral-large-latest`) |
+| `MISTRAL_FALLBACK_MODEL` | запасная после 429 (`mistral-medium-latest`) |
 | `MISTRAL_FALLBACK_MODEL` | после rate limit, дефолт `mistral-small-latest` |
 | `MISTRAL_TRANSCRIBE_MODEL` | голос, дефолт `voxtral-mini-latest` |
 | `BOT_ALLOWLIST` | кто может создавать задачи (`*` = все) |

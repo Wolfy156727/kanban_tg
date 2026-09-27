@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import prisma from '../utils/prisma';
 import { MistralService, isMistralConfigured } from '../services/MistralService';
+import { heuristicAnalyzeTask, refineAgentSchedule } from '../services/heuristicTask';
 import { VoiceTaskService } from '../services/VoiceTaskService';
 import { TaskService } from '../services/TaskService';
 import { requireBoardAccess } from './guards';
@@ -40,12 +41,24 @@ export class VoiceController {
         return res.status(422).json({ error: 'no_speech' });
       }
 
-      const agent = await MistralService.analyzeTask({
-        transcribedText: transcript,
-        telegramUserId: String(userId),
-        userName: user?.firstName || user?.username || 'Пользователь',
-        currentDatetime: nowStringInTz(tz),
-      });
+      let agent;
+      try {
+        agent = await MistralService.analyzeTask({
+          transcribedText: transcript,
+          telegramUserId: String(userId),
+          userName: user?.firstName || user?.username || 'Пользователь',
+          currentDatetime: nowStringInTz(tz),
+        });
+      } catch (err: any) {
+        console.error('[VOICE] mini-app analysis error, using heuristic fallback:', err?.message || err);
+        agent = heuristicAnalyzeTask({
+          transcribedText: transcript,
+          telegramUserId: String(userId),
+          userName: user?.firstName || user?.username || 'Пользователь',
+          tz,
+        });
+      }
+      agent = refineAgentSchedule(agent, transcript, tz);
 
       if (!agent.is_task) {
         return res.status(422).json({ error: 'not_a_task', transcript, reason: agent.reason ?? null });

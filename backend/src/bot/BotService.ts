@@ -3,7 +3,7 @@ import { message } from 'telegraf/filters';
 import { TaskService } from '../services/TaskService';
 import { WorkspaceService } from '../services/WorkspaceService';
 import { MistralService, isMistralConfigured, AgentResultSchema, AgentResult } from '../services/MistralService';
-import { heuristicAnalyzeTask, heuristicAnalyzeTaskUpdate } from '../services/heuristicTask';
+import { heuristicAnalyzeTask, heuristicAnalyzeTaskUpdate, refineAgentSchedule, refineAgentUpdate } from '../services/heuristicTask';
 import { VoiceTaskService } from '../services/VoiceTaskService';
 import { BotAccessService } from '../services/BotAccessService';
 import { BotStateService } from '../services/BotStateService';
@@ -1451,6 +1451,7 @@ export class BotService {
         tz,
       });
     }
+    agent = refineAgentSchedule(agent, transcript, tz);
 
     if (!agent.is_task) {
       await BotStateService.clear(userId);
@@ -1606,6 +1607,7 @@ export class BotService {
       console.error('[VOICE] update analysis error, using heuristic fallback:', err?.message || err);
       upd = heuristicAnalyzeTaskUpdate(instruction, tz);
     }
+    upd = refineAgentUpdate(upd, instruction, tz);
 
     if (!upd.understood) {
       await ctx.reply(`🤔 Не понял правку.${upd.reason ? ' ' + upd.reason : ''}`);
