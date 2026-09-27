@@ -9,6 +9,7 @@ import { z } from 'zod';
  * already used elsewhere on the server can be reused:
  *   MISTRAL_API_KEY            - required for live calls
  *   MISTRAL_MODEL              - chat model for analysis (default mistral-medium-latest)
+ *   MISTRAL_FALLBACK_MODEL     - used after the primary model is rate-limited (default mistral-small-latest)
  *   MISTRAL_TRANSCRIBE_MODEL   - audio model (default voxtral-mini-latest)
  *   MISTRAL_BASE_URL           - API base (default https://api.mistral.ai/v1)
  */
@@ -29,23 +30,102 @@ export function isMistralConfigured(): boolean {
   return Boolean(process.env.MISTRAL_API_KEY);
 }
 
+const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
+
+function retryDelayMs(resp: Response | undefined, attempt: number): number {
+  const header = resp?.headers.get('retry-after');
+  if (header) {
+    const seconds = Number(header);
+    if (Number.isFinite(seconds) && seconds >= 0) return Math.min(seconds * 1000, 20_000);
+  }
+  const base = 800 * 2 ** (attempt - 1);
+  return Math.min(base + Math.floor(Math.random() * 250), 12_000);
+}
+
 /**
- * Retries a request builder on network/timeout errors. The builder is called
- * fresh each attempt so a new AbortSignal (and request body) is used per try.
- * HTTP error statuses are NOT retried here — only thrown (network) errors.
+ * Retries a request builder on network/timeout errors and on transient HTTP
+ * statuses (429 rate limit, 5xx). The builder is called fresh each attempt so
+ * a new AbortSignal (and request body) is used per try.
  */
 async function fetchWithRetry(makeReq: () => Promise<Response>, attempts = 3): Promise<Response> {
   let lastErr: any;
+  let lastResp: Response | undefined;
   for (let i = 1; i <= attempts; i++) {
     try {
-      return await makeReq();
+      const resp = await makeReq();
+      if (RETRYABLE_STATUS.has(resp.status) && i < attempts) {
+        const wait = retryDelayMs(resp, i);
+        console.warn(`[Mistral] HTTP ${resp.status}, retry in ${wait}ms (${i}/${attempts})`);
+        await new Promise((r) => setTimeout(r, wait));
+        lastResp = resp;
+        continue;
+      }
+      return resp;
     } catch (err: any) {
       lastErr = err;
       console.error(`[Mistral] request attempt ${i}/${attempts} failed: ${err?.name} ${err?.message}`);
       if (i < attempts) await new Promise((r) => setTimeout(r, 400 * i));
     }
   }
+  if (lastResp) return lastResp;
   throw lastErr;
+}
+
+function chatModels(): string[] {
+  const primary = CHAT_MODEL;
+  const fallback = (process.env.MISTRAL_FALLBACK_MODEL || 'mistral-small-latest').trim();
+  return fallback && fallback !== primary ? [primary, fallback] : [primary];
+}
+
+async function chatJson(
+  messages: Array<{ role: string; content: string }>,
+  model: string,
+): Promise<any> {
+  const payload = JSON.stringify({
+    model,
+    temperature: 0.2,
+    response_format: { type: 'json_object' },
+    messages,
+  });
+
+  const resp = await fetchWithRetry(() =>
+    fetch(`${BASE_URL}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${getKey()}`,
+        'Content-Type': 'application/json',
+      },
+      body: payload,
+      signal: AbortSignal.timeout(25_000),
+    })
+  );
+
+  const raw = await resp.text();
+  if (!resp.ok) {
+    throw new Error(`Mistral analysis failed (${resp.status}): ${raw.slice(0, 500)}`);
+  }
+
+  let envelope: any;
+  try {
+    envelope = JSON.parse(raw);
+  } catch {
+    throw new Error(`Mistral analysis returned non-JSON envelope: ${raw.slice(0, 200)}`);
+  }
+
+  const content = envelope?.choices?.[0]?.message?.content;
+  if (!content) {
+    throw new Error('Mistral analysis returned empty content');
+  }
+
+  try {
+    return typeof content === 'string' ? JSON.parse(content) : content;
+  } catch {
+    const cleaned = String(content)
+      .replace(/^```(?:json)?/i, '')
+      .replace(/```$/i, '')
+      .trim();
+    return JSON.parse(cleaned);
+  }
 }
 
 // ---- Structured agent result -------------------------------------------------
@@ -238,58 +318,29 @@ export class MistralService {
     userName: string;
     currentDatetime: string;
   }): Promise<AgentResult> {
-    const payload = JSON.stringify({
-      model: CHAT_MODEL,
-      temperature: 0.2,
-      response_format: { type: 'json_object' },
-      messages: [
-        { role: 'system', content: buildSystemPrompt() },
-        { role: 'user', content: buildUserPrompt(input) },
-      ],
-    });
-
-    const resp = await fetchWithRetry(() =>
-      fetch(`${BASE_URL}/chat/completions`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${getKey()}`,
-          'Content-Type': 'application/json',
-        },
-        body: payload,
-        signal: AbortSignal.timeout(25_000),
-      })
-    );
-
-    const raw = await resp.text();
-    if (!resp.ok) {
-      throw new Error(`Mistral analysis failed (${resp.status}): ${raw.slice(0, 500)}`);
+    const messages = [
+      { role: 'system', content: buildSystemPrompt() },
+      { role: 'user', content: buildUserPrompt(input) },
+    ];
+    const models = chatModels();
+    let lastErr: unknown;
+    for (const model of models) {
+      try {
+        const parsed = await chatJson(messages, model);
+        return AgentResultSchema.parse(parsed);
+      } catch (err: any) {
+        lastErr = err;
+        const msg = String(err?.message || '');
+        const retryable = /\(429\)|\(5\d\d\)/.test(msg);
+        const next = models[models.indexOf(model) + 1];
+        if (retryable && next) {
+          console.warn(`[Mistral] ${model} failed (${msg.slice(0, 80)}), trying ${next}`);
+          continue;
+        }
+        throw err;
+      }
     }
-
-    let envelope: any;
-    try {
-      envelope = JSON.parse(raw);
-    } catch {
-      throw new Error(`Mistral analysis returned non-JSON envelope: ${raw.slice(0, 200)}`);
-    }
-
-    const content = envelope?.choices?.[0]?.message?.content;
-    if (!content) {
-      throw new Error('Mistral analysis returned empty content');
-    }
-
-    let parsed: any;
-    try {
-      parsed = typeof content === 'string' ? JSON.parse(content) : content;
-    } catch {
-      // Some models wrap JSON in ```json fences — strip and retry.
-      const cleaned = String(content)
-        .replace(/^```(?:json)?/i, '')
-        .replace(/```$/i, '')
-        .trim();
-      parsed = JSON.parse(cleaned);
-    }
-
-    return AgentResultSchema.parse(parsed);
+    throw lastErr;
   }
 
   /**
@@ -343,43 +394,30 @@ ${input.instruction}
 Текущая дата и время:
 ${input.currentDatetime}`;
 
-    const payload = JSON.stringify({
-      model: CHAT_MODEL,
-      temperature: 0.2,
-      response_format: { type: 'json_object' },
-      messages: [
-        { role: 'system', content: system },
-        { role: 'user', content: user },
-      ],
-    });
-
-    const resp = await fetchWithRetry(() =>
-      fetch(`${BASE_URL}/chat/completions`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${getKey()}`,
-          'Content-Type': 'application/json',
-        },
-        body: payload,
-        signal: AbortSignal.timeout(25_000),
-      })
-    );
-
-    const raw = await resp.text();
-    if (!resp.ok) {
-      throw new Error(`Mistral update analysis failed (${resp.status}): ${raw.slice(0, 500)}`);
+    const models = chatModels();
+    let lastErr: unknown;
+    for (const model of models) {
+      try {
+        const parsed = await chatJson(
+          [
+            { role: 'system', content: system },
+            { role: 'user', content: user },
+          ],
+          model,
+        );
+        return AgentUpdateSchema.parse(parsed);
+      } catch (err: any) {
+        lastErr = err;
+        const msg = String(err?.message || '');
+        const retryable = /\(429\)|\(5\d\d\)/.test(msg);
+        const next = models[models.indexOf(model) + 1];
+        if (retryable && next) {
+          console.warn(`[Mistral] update ${model} failed (${msg.slice(0, 80)}), trying ${next}`);
+          continue;
+        }
+        throw err;
+      }
     }
-    const envelope = JSON.parse(raw);
-    const content = envelope?.choices?.[0]?.message?.content;
-    if (!content) throw new Error('Mistral update analysis returned empty content');
-
-    let parsed: any;
-    try {
-      parsed = typeof content === 'string' ? JSON.parse(content) : content;
-    } catch {
-      const cleaned = String(content).replace(/^```(?:json)?/i, '').replace(/```$/i, '').trim();
-      parsed = JSON.parse(cleaned);
-    }
-    return AgentUpdateSchema.parse(parsed);
+    throw lastErr;
   }
 }

@@ -3,6 +3,7 @@ import { message } from 'telegraf/filters';
 import { TaskService } from '../services/TaskService';
 import { WorkspaceService } from '../services/WorkspaceService';
 import { MistralService, isMistralConfigured, AgentResultSchema, AgentResult } from '../services/MistralService';
+import { heuristicAnalyzeTask, heuristicAnalyzeTaskUpdate } from '../services/heuristicTask';
 import { VoiceTaskService } from '../services/VoiceTaskService';
 import { BotAccessService } from '../services/BotAccessService';
 import { BotStateService } from '../services/BotStateService';
@@ -1106,7 +1107,6 @@ export class BotService {
     }
 
     if (!(await this.ensureAccess(ctx))) return;
-    if (!isMistralConfigured()) return next();
 
     await this.processTranscript(ctx, text);
   }
@@ -1433,16 +1433,23 @@ export class BotService {
 
     let agent;
     try {
+      if (!isMistralConfigured()) {
+        throw new Error('MISTRAL_API_KEY is not set');
+      }
       agent = await MistralService.analyzeTask({
         transcribedText: transcript,
         telegramUserId: String(ctx.from.id),
         userName: ctx.from.first_name || ctx.from.username || 'Пользователь',
         currentDatetime: nowStringInTz(tz),
       });
-    } catch (err) {
-      console.error('[VOICE] analysis error:', err);
-      await respond('Не удалось разобрать задачу. Попробуйте сформулировать иначе.');
-      return;
+    } catch (err: any) {
+      console.error('[VOICE] analysis error, using heuristic fallback:', err?.message || err);
+      agent = heuristicAnalyzeTask({
+        transcribedText: transcript,
+        telegramUserId: String(ctx.from.id),
+        userName: ctx.from.first_name || ctx.from.username || 'Пользователь',
+        tz,
+      });
     }
 
     if (!agent.is_task) {
@@ -1573,11 +1580,6 @@ export class BotService {
       return true;
     }
 
-    if (!isMistralConfigured()) {
-      await ctx.reply('AI-модуль не настроен (отсутствует MISTRAL_API_KEY).');
-      return true;
-    }
-
     await ctx.sendChatAction('typing');
     const tz = await this.userTz(userId);
     const fmtAgent = (d: Date | null) =>
@@ -1585,6 +1587,9 @@ export class BotService {
 
     let upd;
     try {
+      if (!isMistralConfigured()) {
+        throw new Error('MISTRAL_API_KEY is not set');
+      }
       upd = await MistralService.analyzeTaskUpdate({
         instruction,
         task: {
@@ -1597,10 +1602,9 @@ export class BotService {
         },
         currentDatetime: nowStringInTz(tz),
       });
-    } catch (err) {
-      console.error('[VOICE] update analysis error:', err);
-      await ctx.reply('Не удалось разобрать правку. Попробуйте сформулировать иначе.');
-      return true;
+    } catch (err: any) {
+      console.error('[VOICE] update analysis error, using heuristic fallback:', err?.message || err);
+      upd = heuristicAnalyzeTaskUpdate(instruction, tz);
     }
 
     if (!upd.understood) {
