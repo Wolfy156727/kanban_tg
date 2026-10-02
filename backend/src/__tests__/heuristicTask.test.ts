@@ -63,6 +63,26 @@ describe('heuristicAnalyzeTask', () => {
 });
 
 describe('user-reported recognition failures', () => {
+  it('strips leading «что» — Концерт Мокина', () => {
+    const agent = parse('напомни, что 15 октября концерт Мокина', SUNDAY);
+    expect(agent.task_title).toBe('Концерт Мокина');
+    expect(agent.due_datetime).toBe('2026-10-15 09:00');
+    expect(agent.reminder_datetime).toBe('2026-10-15 09:00');
+  });
+
+  it('overrides a bad LLM title that starts with «Что»', () => {
+    const text = 'напомни, что 15 октября концерт Мокина';
+    const bad: AgentResult = {
+      is_task: true,
+      task_title: 'Что концерт Мокина',
+      due_datetime: '2026-10-15 09:00',
+      reminder_datetime: '2026-10-15 09:00',
+      original_text: text,
+    };
+    const fixed = refineAgentSchedule(bad, text, TZ, SUNDAY);
+    expect(fixed.task_title).toBe('Концерт Мокина');
+  });
+
   it('«напомнить за час на 10 утра» keeps 09:00 and a clean title', () => {
     const agent = parse(
       'Создай задачу мне на понедельник напомнить за час на 10 утра созвониться с заводом по нержавейке.',

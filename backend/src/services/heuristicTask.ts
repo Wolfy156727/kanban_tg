@@ -347,6 +347,46 @@ function stripTaskPrefixes(text: string): string {
     .trim();
 }
 
+/** Drop discourse fillers that survive after schedule stripping («что концерт»). */
+function stripDiscourseFillers(text: string): string {
+  let t = text.trim();
+  for (let i = 0; i < 4; i++) {
+    const next = t
+      .replace(/^(что|чтобы|типа|надо|нужно|это|ну)[,!]?\s+/i, '')
+      .replace(/^(про|о)\s+/i, '')
+      .trim();
+    if (next === t) break;
+    t = next;
+  }
+  return t;
+}
+
+function finalizeTitle(text: string): string {
+  return capitalize(
+    preferActionClause(
+      stripDiscourseFillers(text)
+        .replace(/\s{2,}/g, ' ')
+        .replace(/^[,.\-–—:;!?\s]+|[,.\-–—:;!?\s]+$/g, '')
+        .trim(),
+    ),
+  ).slice(0, 500);
+}
+
+function titleNeedsHeuristicOverride(current: string, heuristic: string): boolean {
+  if (!heuristic || !looksLikeActionTitle(heuristic)) return false;
+  if (!current) return true;
+  if (titleHasScheduleNoise(current)) return true;
+  if (/^(что|чтобы|типа|надо|нужно|это|ну)\b/i.test(current)) return true;
+  if (/напомн|создай|создать\s+задач/i.test(current)) return true;
+  if (heuristic.length + 8 < current.length) return true;
+  // Prefer heuristic when both look short but heuristic dropped fillers.
+  const curNorm = current.toLowerCase().replace(/\s+/g, ' ').trim();
+  const hNorm = heuristic.toLowerCase().replace(/\s+/g, ' ').trim();
+  if (curNorm !== hNorm && curNorm.endsWith(hNorm)) return true;
+  if (curNorm.startsWith('что ') && hNorm === curNorm.slice(4)) return true;
+  return false;
+}
+
 function stripWhenPhrases(text: string): string {
   return text
     .replace(reminderOffsetRe(), ' ')
@@ -392,6 +432,7 @@ function stripWhenPhrases(text: string): string {
     .replace(/\s{2,}/g, ' ')
     .replace(/^[,.\-–—:;]\s*|[,.\-–—:;]\s*$/g, '')
     .replace(/^(на|во?|и|за|до|мне)\s+/gi, '')
+    .replace(/^(что|чтобы|типа|надо|нужно|это|ну)[,!]?\s+/gi, '')
     .replace(/\s{2,}/g, ' ')
     .replace(/^[,.\-–—\s]+|[,.\-–—\s]+$/g, '')
     .trim();
@@ -497,7 +538,8 @@ export function parseSchedule(text: string, tz: string, now: Date): ParsedSchedu
 
   let title = stripWhenPhrases(stripTaskPrefixes(raw));
   if (!title) title = raw;
-  title = capitalize(preferActionClause(title)).slice(0, 500);
+  title = finalizeTitle(title);
+  if (!title) title = finalizeTitle(raw) || raw.slice(0, 500);
 
   return { due, reminder, title, askedReminder, hasExplicitTime, hasExplicitDate };
 }
@@ -520,11 +562,10 @@ export function refineAgentSchedule(agent: AgentResult, text: string, tz: string
   } else if (parsed.due && agent.reminder_datetime && agent.reminder_datetime === (agent.due_datetime || parsed.due)) {
     next.reminder_datetime = null;
   }
-  if (parsed.title && looksLikeActionTitle(parsed.title)) {
-    const current = agent.task_title || '';
-    if (!current || titleHasScheduleNoise(current) || parsed.title.length + 8 < current.length) {
-      next.task_title = parsed.title;
-    }
+  if (parsed.title && titleNeedsHeuristicOverride(agent.task_title || '', parsed.title)) {
+    next.task_title = parsed.title;
+  } else if (next.task_title) {
+    next.task_title = finalizeTitle(next.task_title) || next.task_title;
   }
   if (next.due_datetime) {
     next.missing_fields = (next.missing_fields || []).filter((f) => !/срок|время|дат/i.test(f));

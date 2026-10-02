@@ -150,6 +150,7 @@
   },
   "scripts": {
     "test": "vitest run",
+    "test:recognition": "vitest run src/__tests__/recognitionGolden.test.ts src/__tests__/heuristicTask.test.ts",
     "lint": "eslint src/**/*.ts",
     "dev": "ts-node-dev --respawn --transpile-only src/index.ts",
     "build": "tsc",
