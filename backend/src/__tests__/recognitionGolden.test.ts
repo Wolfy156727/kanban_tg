@@ -19,7 +19,7 @@ type Case = {
 };
 
 const cases: Case[] = JSON.parse(
-  readFileSync(resolve(__dirname, '../../scripts/recognition_golden.json'), 'utf8'),
+  readFileSync(resolve(__dirname, '../../testdata/recognition_golden.json'), 'utf8'),
 );
 
 describe('recognition golden corpus', () => {
